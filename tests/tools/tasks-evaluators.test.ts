@@ -23,7 +23,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     description: 'A description',
     done: false,
     priority: 2,
-    percent_done: 10,
+    percent_done: 0.1,
     due_date: '2024-06-15T12:00:00Z',
     created: '2024-01-01T00:00:00Z',
     updated: '2024-02-01T00:00:00Z',
@@ -123,6 +123,8 @@ describe('filter evaluators', () => {
       expect(evaluateCondition(task, { field: 'done', operator: '=', value: 'true' })).toBe(false);
       expect(evaluateCondition(task, { field: 'priority', operator: '>=', value: 2 })).toBe(true);
       expect(evaluateCondition(task, { field: 'percentDone', operator: '<', value: 50 })).toBe(true);
+      expect(evaluateCondition(task, { field: 'percentDone', operator: '=', value: 10 })).toBe(true);
+      expect(evaluateCondition(task, { field: 'percentDone', operator: '<', value: 5 })).toBe(false);
     });
 
     it('handles missing optional numeric fields as zero', () => {
@@ -159,13 +161,16 @@ describe('filter evaluators', () => {
     });
 
     it('evaluates assignees and labels as arrays or scalars', () => {
-      expect(evaluateCondition(task, { field: 'assignees', operator: 'in', value: [10] })).toBe(true);
-      expect(evaluateCondition(task, { field: 'assignees', operator: 'in', value: 10 })).toBe(true);
+      expect(evaluateCondition(task, { field: 'assignees', operator: 'in', value: ['alice'] })).toBe(true);
+      expect(evaluateCondition(task, { field: 'assignees', operator: 'in', value: ['bob'] })).toBe(false);
+      expect(evaluateCondition(task, { field: 'assignees', operator: 'not in', value: ['bob'] })).toBe(true);
+      expect(evaluateCondition(task, { field: 'assignees', operator: '=', value: 'alice' })).toBe(true);
+      expect(evaluateCondition(task, { field: 'assignees', operator: '!=', value: 'alice' })).toBe(false);
       expect(evaluateCondition(task, { field: 'labels', operator: 'in', value: [5] })).toBe(true);
       expect(evaluateCondition(task, { field: 'labels', operator: 'in', value: 5 })).toBe(true);
 
       const empty = makeTask({ assignees: undefined, labels: [{ id: undefined, title: 'x' } as never] });
-      expect(evaluateCondition(empty, { field: 'assignees', operator: 'in', value: [1] })).toBe(false);
+      expect(evaluateCondition(empty, { field: 'assignees', operator: 'in', value: ['alice'] })).toBe(false);
       expect(evaluateCondition(empty, { field: 'labels', operator: 'in', value: [1] })).toBe(false);
     });
 

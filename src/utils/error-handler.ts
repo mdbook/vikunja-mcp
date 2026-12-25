@@ -262,17 +262,27 @@ class SecureErrorHandler {
   }
 
   /**
-   * Handle fetch errors with authentication guidance
+   * Handle fetch errors: outage, login problem, timeout
    */
   handleFetchError(error: unknown, operation: string): MCPError {
     const message = error instanceof Error ? error.message : 'Unknown error';
     const lowerMessage = message.toLowerCase();
 
-    // Authentication-related fetch failures
+    // No answer from the server at all: logging in again would not help
     if (
       lowerMessage.includes('fetch failed') ||
       lowerMessage.includes('econnrefused') ||
-      lowerMessage.includes('enotfound') ||
+      lowerMessage.includes('enotfound')
+    ) {
+      return new MCPError(
+        ErrorCode.NETWORK_ERROR,
+        `Failed to ${operation}. Vikunja is unreachable: cannot connect to the server. ` +
+          'Check that it is running and that the API URL is right.'
+      );
+    }
+
+    // Authentication-related failures
+    if (
       lowerMessage.includes('401') ||
       lowerMessage.includes('403')
     ) {

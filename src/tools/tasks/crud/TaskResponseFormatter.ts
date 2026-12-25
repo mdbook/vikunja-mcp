@@ -143,9 +143,9 @@ export function createTaskResponse(
 
   // Copy task data if present
   if (_data.task) {
-    responseData.tasks = [_data.task as Task]; // Convert from node-vikunja Task to our Task interface
+    responseData.tasks = [_data.task as unknown as Task]; // Convert from node-vikunja Task to our Task interface
   } else if (_data.tasks) {
-    responseData.tasks = _data.tasks as Task[]; // Convert from node-vikunja Task[] to our Task[] interface
+    responseData.tasks = _data.tasks as unknown as Task[]; // Convert from node-vikunja Task[] to our Task[] interface
   }
 
   // Copy other properties

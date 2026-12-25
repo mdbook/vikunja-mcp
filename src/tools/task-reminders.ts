@@ -59,7 +59,8 @@ export function registerTaskRemindersTool(
           case 'remove-reminder':
             return await removeReminder({
               id: args.id,
-              reminderId: args.reminderId || 0
+              reminderId: args.reminderId || 0,
+              ...(args.reminderDate !== undefined && { reminderDate: args.reminderDate }),
             });
 
           case 'list-reminders':

@@ -12,6 +12,7 @@ import { BatchProcessor } from '../../utils/performance/batch-processor';
 import type { Task } from 'node-vikunja';
 import { convertRepeatConfiguration, applyFieldUpdate } from './validation';
 import { formatAorpAsMarkdown } from '../../utils/response-factory';
+import { toVikunjaPercent } from '../../utils/percent';
 import { AUTH_ERROR_MESSAGES, REPEAT_MODE_MAP } from './constants';
 import { bulkOperationValidator } from './bulk/BulkOperationValidator';
 import type { BulkUpdateArgs, BulkDeleteArgs, BulkCreateArgs, BulkCreateTaskData } from './bulk/BulkOperationValidator';
@@ -55,6 +56,50 @@ function bulkWriteRetryOptions(): RetryOptions {
     }),
     shouldRetry: isRetryableError,
   };
+}
+
+/**
+ * A create is not repeatable: after a timeout or a generic 5xx the task may already
+ * exist, and a retry would duplicate it. Only a locked database proves nothing was written.
+ */
+function isDatabaseLockedError(error: unknown): boolean {
+  return error instanceof Error && error.message.toLowerCase().includes('database is locked');
+}
+
+const UNCONFIRMED_DONE = 'may already have been marked done';
+
+/**
+ * Write one bulk-update item. Marking a repeating task done moves its dates and reopens it,
+ * so sending `done` twice would skip an occurrence: re-read the task before each retry.
+ */
+async function writeTaskUpdate(
+  client: Awaited<ReturnType<typeof getClientFromContext>>,
+  taskId: number,
+  current: Task,
+  field: string | undefined,
+  value: unknown,
+): Promise<Task> {
+  let isRetry = false;
+  return withRetry(async () => {
+    let base = current;
+    if (isRetry && field === 'done') {
+      base = await client.tasks.getTask(taskId);
+      // The failed attempt was stored after all (done_at also moves when a repeating task reopens).
+      if (base.done === value || (value === true && base.done_at !== current.done_at)) {
+        return base;
+      }
+      const repeats = Boolean(base.repeat_after) || Boolean(base.repeat_mode);
+      if (value === true && repeats && base.updated !== current.updated) {
+        throw new MCPError(
+          ErrorCode.API_ERROR,
+          `Task ${taskId} repeats and changed during a failed write, so it ${UNCONFIRMED_DONE}. Read it before trying again.`,
+        );
+      }
+    }
+    isRetry = true;
+    // Spread the task so fields not being changed survive Vikunja's full replace
+    return client.tasks.updateTask(taskId, applyFieldUpdate({ ...base }, field, value));
+  }, bulkWriteRetryOptions());
 }
 
 // ==================== VALIDATION WRAPPERS ====================
@@ -118,13 +163,7 @@ export async function bulkUpdateTasks(args: BulkUpdateArgs): Promise<{ content: 
         return await replaceLabelsOnTask(client, taskId, args.value as number[]);
       }
       const current = await client.tasks.getTask(taskId);
-      // Spread current task so fields not being changed survive Vikunja's full replace
-      const update = applyFieldUpdate({ ...current }, args.field, fieldValue);
-
-      const updated = await withRetry(
-        () => client.tasks.updateTask(taskId, update),
-        bulkWriteRetryOptions(),
-      );
+      const updated = await writeTaskUpdate(client, taskId, current, args.field, fieldValue);
 
       if (args.field === 'assignees' && Array.isArray(args.value)) {
         const desired = args.value as number[];
@@ -153,8 +192,8 @@ export async function bulkUpdateTasks(args: BulkUpdateArgs): Promise<{ content: 
 
     if (updateResult.failed.length > 0 && updateResult.successful.length === 0) {
       const firstError = updateResult.failed[0]?.error;
-      // Preserve MCPError instances with auth messages
-      if (firstError instanceof MCPError && firstError.message.includes('authentication')) throw firstError;
+      // Preserve MCPError instances with auth messages, and the warning not to send done again
+      if (firstError instanceof MCPError && (firstError.message.includes('authentication') || firstError.message.includes(UNCONFIRMED_DONE))) throw firstError;
       throw new MCPError(ErrorCode.API_ERROR, `Bulk update failed. Could not update any tasks. Failed IDs: ${updateResult.failed.map(f => f.originalItem).join(', ')}`);
     }
     if (updateResult.failed.length > 0) {
@@ -167,6 +206,7 @@ export async function bulkUpdateTasks(args: BulkUpdateArgs): Promise<{ content: 
           count: updateResult.successful.length,
           failedCount: updateResult.failed.length,
           failedIds,
+          failures: updateResult.failed.map(f => ({ id: f.originalItem, error: f.error instanceof Error ? f.error.message : String(f.error) })),
           affectedFields: [args.field],
           success: false,
           performanceMetrics: {
@@ -208,8 +248,10 @@ export async function bulkDeleteTasks(args: BulkDeleteArgs): Promise<{ content: 
     if (deletionResult.failed.length > 0) {
       const failedIds = deletionResult.failed.map(f => f.originalItem);
       if (deletionResult.successful.length > 0) {
+        const deletedTaskIds = deletionResult.successful.map(d => d.taskId);
+        const deletedTasks = fetchResult.successful.filter(t => t.id !== undefined && deletedTaskIds.includes(t.id));
         return successResponse('delete-task', `Bulk delete partially completed. Successfully deleted ${deletionResult.successful.length} tasks. Failed to delete task IDs: ${failedIds.join(', ')}`, [], {
-          count: deletionResult.successful.length, failedCount: deletionResult.failed.length, failedIds, previousState: fetchResult.successful, success: false,
+          count: deletionResult.successful.length, failedCount: deletionResult.failed.length, failedIds, deletedTaskIds, previousState: deletedTasks, success: false,
         });
       }
       throw new MCPError(ErrorCode.API_ERROR, `Bulk delete failed. Could not delete any tasks. Failed IDs: ${failedIds.join(', ')}`);
@@ -249,7 +291,7 @@ export async function bulkCreateTasks(args: BulkCreateArgs): Promise<{ content: 
         if (t.description !== undefined) newTask.description = t.description;
         if (t.dueDate !== undefined) newTask.due_date = t.dueDate;
         if (t.priority !== undefined) newTask.priority = t.priority;
-        if (t.percentDone !== undefined) newTask.percent_done = t.percentDone;
+        if (t.percentDone !== undefined) newTask.percent_done = toVikunjaPercent(t.percentDone);
         if (t.repeatAfter !== undefined || t.repeatMode !== undefined) {
           const rc = convertRepeatConfiguration(t.repeatAfter, t.repeatMode);
           if (rc.repeat_after !== undefined) newTask.repeat_after = rc.repeat_after;
@@ -258,7 +300,7 @@ export async function bulkCreateTasks(args: BulkCreateArgs): Promise<{ content: 
 
         const created = await withRetry(
           () => client.tasks.createTask(projectId, newTask),
-          bulkWriteRetryOptions(),
+          { ...bulkWriteRetryOptions(), shouldRetry: isDatabaseLockedError },
         );
         if (!created.id) return created;
 
@@ -293,7 +335,13 @@ export async function bulkCreateTasks(args: BulkCreateArgs): Promise<{ content: 
           return await client.tasks.getTask(createdId);
         } catch (updateError) {
           // Clean up the created task since labels/assignees failed
-          try { await client.tasks.deleteTask(createdId); } catch (deleteError) { logger.error('Cleanup failed', deleteError); }
+          try {
+            await client.tasks.deleteTask(createdId);
+          } catch (deleteError) {
+            logger.error('Cleanup failed', deleteError);
+            // The task still exists, so the caller needs its id
+            if (updateError instanceof Error) updateError.message += ` (task ${createdId} was created and could not be removed)`;
+          }
           // Wrap label errors to distinguish from createTask errors
           if (updateError instanceof Error && !(updateError instanceof MCPError)) {
             const wrappedError = new MCPError(ErrorCode.API_ERROR, updateError.message);
@@ -315,7 +363,7 @@ export async function bulkCreateTasks(args: BulkCreateArgs): Promise<{ content: 
     }
 
     return successResponse('create-tasks', failedTasks.length > 0 ? `Bulk create partially completed. Successfully created ${creationResult.successful.length} tasks, ${failedTasks.length} failed.` : `Successfully created ${creationResult.successful.length} tasks`, creationResult.successful, {
-      count: creationResult.successful.length, success: failedTasks.length === 0, ...(failedTasks.length > 0 && { failedCount: failedTasks.length, failures: failedTasks }),
+      count: creationResult.successful.length, success: failedTasks.length === 0, ...(failedTasks.length > 0 && { createdIds: creationResult.successful.map(t => t.id), failedCount: failedTasks.length, failures: failedTasks }),
     });
   } catch (error) {
     // Preserve MCPError instances from validation

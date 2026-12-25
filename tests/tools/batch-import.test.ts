@@ -256,7 +256,7 @@ describe('Batch Import Tool', () => {
         start_date: '2024-12-01T00:00:00Z',
         end_date: '2025-01-31T00:00:00Z',
         hex_color: '#FF0000',
-        percent_done: 50,
+        percent_done: 0.5,
         repeat_after: 86400,
         repeat_mode: 'week',
         project_id: 1,
@@ -384,7 +384,7 @@ Task 2,Description 2,2,true`;
         start_date: '2024-12-01T00:00:00Z',
         end_date: '2025-01-31T00:00:00Z',
         hex_color: '#FF0000',
-        percent_done: 50,
+        percent_done: 0.5,
         project_id: 1,
       });
     });

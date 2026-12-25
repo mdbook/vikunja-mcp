@@ -86,7 +86,7 @@ describe('Validation utilities', () => {
     it('should set percent_done on the task', () => {
       const task = { title: 't', percent_done: 0 } as Parameters<typeof applyFieldUpdate>[0];
       applyFieldUpdate(task, 'percent_done', 42);
-      expect(task.percent_done).toBe(42);
+      expect(task.percent_done).toBe(0.42);
     });
   });
 

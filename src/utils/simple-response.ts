@@ -5,6 +5,7 @@
 
 import type { ResponseMetadata } from '../types/responses';
 import type { Task, Project, Label, User } from '../types/vikunja';
+import { fromVikunjaPercent } from './percent';
 
 /**
  * Common data structures that can be passed to response formatters
@@ -183,6 +184,15 @@ export function formatErrorMessage(
       output += `\n\n**Failures**:\n${JSON.stringify(metadata.failures, null, 2)}`;
     }
 
+    // A partly failed bulk job: what was created or deleted, so nothing is lost or redone
+    if (Array.isArray(metadata.createdIds)) {
+      output += `\n\n**CreatedIds**:\n${JSON.stringify(metadata.createdIds)}`;
+    }
+    if (Array.isArray(metadata.deletedTaskIds)) {
+      output += `\n\n**DeletedTaskIds**:\n${JSON.stringify(metadata.deletedTaskIds)}`;
+      output += `\n\n**DeletedTasks**:\n${stringifyForDisplay(metadata.previousState)}`;
+    }
+
     // Add count if present
     if (metadata.count !== undefined) {
       output += `\n\n**count:** ${metadata.count}`;
@@ -191,6 +201,15 @@ export function formatErrorMessage(
 
   output += '\n\n';
   return output;
+}
+
+/** Show Vikunja's 0-1 `percent_done` as the 0-100 value callers send; leave the rest alone. */
+function toDisplayValue(key: string, value: unknown): unknown {
+  return key === 'percent_done' && typeof value === 'number' ? fromVikunjaPercent(value) : value;
+}
+
+function stringifyForDisplay(value: unknown): string {
+  return JSON.stringify(value, toDisplayValue, 2);
 }
 
 /**
@@ -219,7 +238,7 @@ function formatTaskItem(task: Task, index: number): string {
 
   // Progress (if set)
   if (task.percent_done !== undefined && task.percent_done > 0) {
-    parts.push(`- **Progress:** ${task.percent_done}%`);
+    parts.push(`- **Progress:** ${fromVikunjaPercent(task.percent_done)}%`);
   }
 
   // Project ID (if set)
@@ -287,6 +306,7 @@ function formatDataItems(items: DataItem[]): string {
 interface TaskCommentLike {
   id?: number | string;
   comment: string;
+  author?: User;
   [key: string]: unknown;
 }
 
@@ -300,15 +320,26 @@ function isTaskCommentLike(item: DataItem): boolean {
 }
 
 /**
+ * Scripts split comment lists on `### N. Comment (ID: x)`. Escape that heading inside
+ * user text so a comment cannot pass itself off as another one.
+ */
+function escapeCommentHeading(text: string): string {
+  return text.replace(/###(?=\s*\d+\.\s*Comment)/gi, '\\#\\#\\#');
+}
+
+/**
  * Format a single TaskComment with its text rendered verbatim (no
- * JSON.stringify — see #454).
+ * JSON.stringify — see #454), apart from imitated comment headings.
  */
 function formatCommentItem(comment: TaskCommentLike, index: number): string {
   const parts: string[] = [`### ${index + 1}. Comment (ID: ${comment.id ?? index + 1})`];
+  if (comment.author) {
+    parts.push(`- **Author:** ${escapeCommentHeading(comment.author.username)} (ID: ${comment.author.id})`);
+  }
   if (comment.created) {
     parts.push(`- **Created:** ${String(comment.created)}`);
   }
-  parts.push(`- **Text:**\n${comment.comment}`);
+  parts.push(`- **Text:**\n${escapeCommentHeading(comment.comment)}`);
   return parts.join('\n') + '\n';
 }
 
@@ -328,11 +359,11 @@ function formatObjectData(data: Record<string, unknown>): string {
         // key. JSON.stringify()-ing it re-escapes its own `.comment` text
         // (quotes/newlines inside e.g. a <pre><code> block) into literal
         // `\"` / `\n` in the rendered response (#454) — render it plainly.
-        formattedValue = `\n${(value as TaskCommentLike).comment}`;
+        formattedValue = `\n${escapeCommentHeading((value as TaskCommentLike).comment)}`;
       } else if (typeof value === 'object' && value !== null) {
-        formattedValue = JSON.stringify(value, null, 2);
+        formattedValue = stringifyForDisplay(value);
       } else {
-        formattedValue = String(value);
+        formattedValue = String(toDisplayValue(key, value));
       }
       return `**${key}:** ${formattedValue}`;
     })

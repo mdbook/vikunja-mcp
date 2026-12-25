@@ -226,32 +226,18 @@ describe('Tasks CRUD - Edge Cases and Defensive Programming', () => {
       expect(markdown).toContain('Task updated successfully');
     });
 
-    it('should handle undefined repeat configuration correctly', async () => {
-      const currentTask = {
+    it('should refuse repeatMode without repeatAfter', async () => {
+      mockClient.tasks.getTask.mockResolvedValue({
         ...mockTask,
         repeat_after: 86400, // 1 day
-        repeat_mode: 1,
-      };
-
-      mockClient.tasks.getTask
-        .mockResolvedValueOnce(currentTask)
-        .mockResolvedValueOnce(currentTask);
-      mockClient.tasks.updateTask.mockResolvedValue(currentTask);
-
-      const result = await updateTask({
-        id: 1,
-        repeatMode: 'week', // Should convert to number
+        repeat_mode: 0,
       });
 
-      // Should call updateTask with expected repeat configuration
-      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(1, expect.objectContaining({
-        repeat_mode: 0, // Week mode converts to 0
-      }));
-
-      const markdown = result.content[0].text;
-      const parsed = parseMarkdown(markdown);
-      const aorpStatus = parsed.getAorpStatus();
-      expect(aorpStatus.type).toBe('success');
+      await expect(updateTask({ id: 1, repeatMode: 'week' })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: expect.stringContaining('repeatMode needs repeatAfter'),
+      });
+      expect(mockClient.tasks.updateTask).not.toHaveBeenCalled();
     });
 
     it('should handle partial repeat configuration updates', async () => {
@@ -291,7 +277,7 @@ describe('Tasks CRUD - Edge Cases and Defensive Programming', () => {
       };
       const updatedTask = {
         ...currentTask,
-        percent_done: 75,
+        percent_done: 0.75,
       };
 
       mockClient.tasks.getTask
@@ -307,7 +293,7 @@ describe('Tasks CRUD - Edge Cases and Defensive Programming', () => {
       expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(
         1,
         expect.objectContaining({
-          percent_done: 75,
+          percent_done: 0.75,
         }),
       );
 

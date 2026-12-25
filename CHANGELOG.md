@@ -10,6 +10,10 @@
 - Put install, client configuration and a first task check at the top of the README.
 - Move tool examples to `docs/tools.md` and historical reports to `docs/archive/`.
 - Document the stdio-only Docker route without assuming public image availability.
+- Keep data on writes: bulk create sends due dates, repeats and progress; reminders use Vikunja's `reminder` field, are removed by date and read back; a label edit keeps its other fields; creates are retried only on a locked database, and `done` only after re-reading the task ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
+- Store `percentDone` as Vikunja's 0-1 and show it as 0-100. Progress saved by earlier versions as 0-100 shows 100 times too large until it is set again ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
+- Refuse `repeatMode` without `repeatAfter` on updates, numeric ids in assignee filters, and `&&` mixed with `||` without brackets ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
+- Make results complete: date and percent filters reach the server, `allTasks` reports its page limit, partly failed bulk jobs list created ids and deleted tasks, comments show their author, and an outage says Vikunja is unreachable ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
 
 ## 0.3.2 — 2026-08-11
 

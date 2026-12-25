@@ -15,6 +15,7 @@ import { transformApiError, handleFetchError, handleStatusCodeError } from '../.
 import { AUTH_ERROR_MESSAGES } from '../constants';
 import { createTaskResponse } from './TaskResponseFormatter';
 import { formatAorpAsMarkdown } from '../../../utils/response-factory';
+import { toVikunjaPercent } from '../../../utils/percent';
 
 export interface UpdateTaskArgs {
   id?: number;
@@ -67,6 +68,13 @@ export async function updateTask(args: UpdateTaskArgs): Promise<{ content: Array
 
     if (args.percentDone !== undefined) {
       validatePercentDone(args.percentDone);
+    }
+    // The stored interval is in seconds; reading it as "N weeks" would be absurd
+    if (args.repeatMode !== undefined && args.repeatAfter === undefined) {
+      throw new MCPError(
+        ErrorCode.VALIDATION_ERROR,
+        'repeatMode needs repeatAfter: pass both, for example repeatAfter: 2 with repeatMode: "week"',
+      );
     }
     args.labels?.forEach((id) => validateId(id, 'label ID'));
 
@@ -183,7 +191,7 @@ async function analyzeUpdateState(client: VikunjaClient, taskId: number, args: U
   if (args.dueDate !== undefined && args.dueDate !== currentTask.due_date) affectedFields.push('dueDate');
   if (args.priority !== undefined && args.priority !== currentTask.priority) affectedFields.push('priority');
   if (args.done !== undefined && args.done !== currentTask.done) affectedFields.push('done');
-  if (args.percentDone !== undefined && args.percentDone !== currentTask.percent_done) {
+  if (args.percentDone !== undefined && toVikunjaPercent(args.percentDone) !== currentTask.percent_done) {
     affectedFields.push('percentDone');
   }
   if (args.projectId !== undefined && args.projectId !== currentTask.project_id) affectedFields.push('projectId');
@@ -212,22 +220,12 @@ function buildUpdateData(currentTask: Task, args: UpdateTaskArgs): Task {
     ...(args.dueDate !== undefined && { due_date: args.dueDate }),
     ...(args.priority !== undefined && { priority: args.priority }),
     ...(args.done !== undefined && { done: args.done }),
-    ...(args.percentDone !== undefined && { percent_done: args.percentDone }),
+    ...(args.percentDone !== undefined && { percent_done: toVikunjaPercent(args.percentDone) }),
     // Move between projects — must be part of the full-model payload or Vikunja ignores it
     ...(args.projectId !== undefined && { project_id: args.projectId }),
     // Handle repeat configuration for updates
-    ...(args.repeatAfter !== undefined || args.repeatMode !== undefined
-      ? ((): Record<string, unknown> => {
-          const repeatConfig = convertRepeatConfiguration(
-            args.repeatAfter !== undefined ? args.repeatAfter : currentTask.repeat_after,
-            args.repeatMode !== undefined ? args.repeatMode : undefined,
-          );
-          const updates: Record<string, unknown> = {};
-          if (repeatConfig.repeat_after !== undefined)
-            updates.repeat_after = repeatConfig.repeat_after;
-          if (repeatConfig.repeat_mode !== undefined) updates.repeat_mode = repeatConfig.repeat_mode;
-          return updates;
-        })()
+    ...(args.repeatAfter !== undefined
+      ? (convertRepeatConfiguration(args.repeatAfter, args.repeatMode) as Record<string, unknown>)
       : {}),
   };
 

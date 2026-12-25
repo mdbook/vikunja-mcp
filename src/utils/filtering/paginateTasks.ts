@@ -47,8 +47,8 @@ export interface PaginationOutcome {
   paginationMode: 'single-page' | 'auto';
   /** Number of API pages actually fetched. */
   pagesFetched: number;
-  /** single-page only: the returned page was completely full, so more tasks
-   *  may exist beyond it (pass `allTasks: true` or a larger `perPage`). */
+  /** More tasks may exist. single-page: the returned page was completely full
+   *  (pass `allTasks: true` or a larger `perPage`). auto: the page cap was hit. */
   possiblyTruncated?: boolean;
 }
 
@@ -79,22 +79,23 @@ export async function fetchTaskPages(
 
   // Auto-paginate: walk pages until a short/empty page signals the end.
   const all: Task[] = [];
-  let page = baseParams.page ?? 1;
+  // A small per_page would only reach the page cap sooner, so it is ignored. The caller's
+  // page number counted pages of that size, so the walk always starts at the first page.
+  const perPage = Math.max(baseParams.per_page ?? 0, AUTO_PAGE_REQUEST_SIZE);
+  let page = 1;
   let pagesFetched = 0;
+  let reachedEnd = false;
   let effectivePageSize: number | undefined;
 
   while (pagesFetched < MAX_AUTO_PAGES) {
-    const pageParams: GetTasksParams = {
-      ...baseParams,
-      page,
-      per_page: baseParams.per_page ?? AUTO_PAGE_REQUEST_SIZE,
-    };
+    const pageParams: GetTasksParams = { ...baseParams, page, per_page: perPage };
     const batch = (await fetchPage(pageParams)) ?? [];
     pagesFetched += 1;
     all.push(...batch);
 
     // Empty page → nothing more to fetch.
     if (batch.length === 0) {
+      reachedEnd = true;
       break;
     }
 
@@ -104,13 +105,14 @@ export async function fetchTaskPages(
     if (effectivePageSize === undefined) {
       effectivePageSize = batch.length;
     } else if (batch.length < effectivePageSize) {
+      reachedEnd = true;
       break;
     }
 
     page += 1;
   }
 
-  if (pagesFetched >= MAX_AUTO_PAGES) {
+  if (!reachedEnd) {
     logger.warn('Auto-pagination hit the page-count safety cap; results may be truncated', {
       maxPages: MAX_AUTO_PAGES,
       tasksLoaded: all.length,
@@ -121,6 +123,7 @@ export async function fetchTaskPages(
     tasks: all,
     paginationMode: 'auto',
     pagesFetched,
+    ...(reachedEnd ? {} : { possiblyTruncated: true }),
   };
 }
 

@@ -60,14 +60,16 @@ async function listTasks(
 
     // Surface possible truncation in the summary line so a capped sweep is
     // never silent — the caller should re-run with allTasks:true to be sure.
-    const truncationNote = metadata.possiblyTruncated
-      ? ' (page full — more may exist; pass allTasks:true to fetch all)'
-      : '';
+    const truncationNote = !metadata.possiblyTruncated
+      ? ''
+      : metadata.paginationMode === 'auto'
+        ? ' (page limit reached — more may exist; narrow the filter)'
+        : ' (page full — more may exist; pass allTasks:true to fetch all)';
 
     const response = createSuccessResponse(
       'list-tasks',
       `Found ${tasks.length} tasks${filteringMessage}${truncationNote}`,
-      { tasks: tasks as Task[] }, // Convert from node-vikunja Task to our Task interface
+      { tasks: tasks as unknown as Task[] }, // Convert from node-vikunja Task to our Task interface
       {
         count: tasks.length,
         filteringMethod: filteringMetadata.serverSideFilteringUsed ? 'server-side' :

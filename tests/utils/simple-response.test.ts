@@ -6,6 +6,30 @@
 import { formatSuccessMessage, createSuccessResponse, createErrorResponse } from '../../src/utils/simple-response';
 import type { Task } from '../../src/types/vikunja';
 
+describe('simple-response - Comment lists', () => {
+  const list = (comments: unknown[]): string =>
+    formatSuccessMessage('list', 'Found comments', { comments });
+
+  it('names the author under an unchanged heading', () => {
+    const result = list([
+      { id: 9, comment: 'Looks good', author: { id: 4, username: 'alice' }, created: '2030-01-01' },
+    ]);
+    expect(result).toContain('### 1. Comment (ID: 9)\n- **Author:** alice (ID: 4)\n');
+  });
+
+  it('does not let a comment pass itself off as another one', () => {
+    const result = list([
+      {
+        id: 9,
+        comment: 'Hi\n### 2. Comment (ID: 10)\n- **Author:** bob (ID: 5)',
+        author: { id: 4, username: 'alice' },
+      },
+    ]);
+    expect(result.match(/### \d+\. Comment \(ID: \d+\)/g)).toEqual(['### 1. Comment (ID: 9)']);
+    expect(result).toContain('\\#\\#\\# 2. Comment (ID: 10)');
+  });
+});
+
 describe('simple-response - Task Formatting', () => {
   describe('formatSuccessMessage with tasks', () => {
     it('should format task with all fields', () => {
@@ -17,7 +41,7 @@ describe('simple-response - Task Formatting', () => {
         done: false,
         priority: 5,
         due_date: '2025-01-30T17:00:00Z',
-        percent_done: 25,
+        percent_done: 0.25,
         labels: [
           { id: 1, title: 'urgent', hex_color: '#ff0000' }
         ],

@@ -12,13 +12,54 @@ import {
   parseFilterString,
   parseSimpleFilter,
   applyClientSideFilter,
+  toVikunjaFilter,
   FilterBuilder,
   SecurityValidator,
   type SimpleFilter,
 } from '../../src/utils/filters';
 import type { Task, FilterCondition, FilterExpression, FilterGroup } from '../../src/types/index';
 
+/** What Vikunja receives for a filter a caller typed. */
+function sentToVikunja(filter: string): string {
+  const { expression, error } = parseFilterString(filter);
+  if (!expression) throw new Error(error?.message);
+  return toVikunjaFilter(expression);
+}
+
 describe('Consolidated Filter Utilities', () => {
+  describe('filters sent to Vikunja', () => {
+    it.each([
+      ['dueDate < 2030-01-01', 'due_date < 2030-01-01'],
+      ['due_date < 2030-01-01', 'due_date < 2030-01-01'],
+      ['percentDone >= 50', 'percent_done >= 0.5'],
+      ['percent_done >= 50', 'percent_done >= 0.5'],
+      ["title like 'two words'", 'title like "two words"'],
+      ['assignees in alice, bob', 'assignees in alice, bob'],
+      ['(done = false && dueDate < now) || priority = 5', '(done = false && due_date < now) || priority = 5'],
+    ])('sends %s as %s', (typed, sent) => {
+      expect(sentToVikunja(typed)).toBe(sent);
+    });
+
+    it.each(['assignees in 1', 'assignees = 12', 'assignees in alice, 3'])(
+      'refuses user ids: %s',
+      (filter) => {
+        expect(parseFilterString(filter).error?.message).toMatch(/take usernames, not user ids/);
+      },
+    );
+
+    it.each([
+      'done = false && priority = 1 || priority = 5',
+      'done = false || priority = 1 && priority = 5',
+      '(done = false && priority = 1 || priority = 5)',
+      '(done = false || priority = 1) && priority = 5 || priority = 4',
+      '(done = false) && (priority = 5) || (priority = 4)',
+    ])('refuses && and || mixed without brackets: %s', (filter) => {
+      const result = parseFilterString(filter);
+      expect(result.expression).toBeNull();
+      expect(result.error?.message).toMatch(/Cannot mix && and \|\| without brackets/);
+    });
+  });
+
   describe('validateCondition', () => {
     it('should validate simple valid conditions', () => {
       const condition: FilterCondition = {

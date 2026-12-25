@@ -7,7 +7,7 @@ import type { Task } from 'node-vikunja';
 import type { FilterExpression, FilterGroup, ParseResult } from '../../../types/filters';
 import type { TaskListingArgs, TaskFilterValidationConfig, TaskFilterStorage } from '../types/filters';
 import { MCPError, ErrorCode } from '../../../types';
-import { parseFilterString, expressionToString } from '../../../utils/filters';
+import { needsVikunjaNames, parseFilterString, toVikunjaFilter } from '../../../utils/filters';
 import { validateTaskCountLimit } from '../../../utils/memory';
 import { logger } from '../../../utils/logger';
 
@@ -85,11 +85,13 @@ export const FilterValidator = {
       }
 
       // Serialise the final expression for Vikunja's server-side `filter`
-      // query param. When `done` was not folded in, keep the user's original
-      // string verbatim.
+      // query param. When `done` was not folded in and Vikunja already knows
+      // every field by that name, keep the user's original string verbatim.
       if (filterExpression) {
         filterString =
-          args.done === undefined ? userFilter : expressionToString(filterExpression);
+          args.done === undefined && !needsVikunjaNames(filterExpression)
+            ? userFilter
+            : toVikunjaFilter(filterExpression);
       }
 
       if (filterString) {

@@ -17,6 +17,7 @@ import { AUTH_ERROR_MESSAGES } from '../constants';
 import { validateDateString, validateId, convertRepeatConfiguration, validatePercentDone } from '../validation';
 import { createTaskResponse } from './TaskResponseFormatter';
 import { formatAorpAsMarkdown } from '../../../utils/response-factory';
+import { toVikunjaPercent } from '../../../utils/percent';
 
 export interface CreateTaskArgs {
   projectId?: number;
@@ -94,7 +95,7 @@ export async function createTask(args: CreateTaskArgs): Promise<{ content: Array
     if (sanitizedDescription !== undefined) newTask.description = sanitizedDescription;
     if (args.dueDate !== undefined) newTask.due_date = args.dueDate;
     if (args.priority !== undefined) newTask.priority = args.priority;
-    if (args.percentDone !== undefined) newTask.percent_done = args.percentDone;
+    if (args.percentDone !== undefined) newTask.percent_done = toVikunjaPercent(args.percentDone);
 
     // Handle repeat configuration
     if (args.repeatAfter !== undefined || args.repeatMode !== undefined) {
