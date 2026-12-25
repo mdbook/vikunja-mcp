@@ -10,7 +10,13 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: mdbook/vikunja-mcp
 jobs:
+  # Audit, lint, typecheck, tests and build. A failure here stops the image build.
+  test:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
   build-push:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

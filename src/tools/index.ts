@@ -63,7 +63,7 @@ export function registerTools(
 ): void {
   // Register tools with conditional availability based on dependencies and authentication
 
-  registerAuthTool(server, authManager);
+  registerAuthTool(server, authManager, clientFactory);
 
   // Register the comprehensive tasks tool (expected by tests)
   registerTasksTool(server, authManager, clientFactory);

@@ -5,11 +5,7 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import type { AuthManager } from '../../src/auth/AuthManager';
 import { MCPError, ErrorCode } from '../../src/types/errors';
-import {
-  applyPermissions,
-  applyRateLimiting,
-  applyBothMiddleware,
-} from '../../src/middleware/direct-middleware';
+import { applyPermissions } from '../../src/middleware/direct-middleware';
 
 jest.mock('../../src/utils/logger', () => ({
   logger: {
@@ -25,10 +21,6 @@ jest.mock('../../src/auth/permissions', () => ({
   PermissionManager: {
     checkToolPermission: (...args: unknown[]) => mockCheck(...args),
   },
-}));
-
-jest.mock('../../src/middleware/simplified-rate-limit', () => ({
-  withRateLimit: (_tool: string, handler: (...args: unknown[]) => Promise<unknown>) => handler,
 }));
 
 describe('direct middleware', () => {
@@ -72,14 +64,5 @@ describe('direct middleware', () => {
       code: ErrorCode.PERMISSION_DENIED,
       message: 'Permission denied',
     });
-  });
-
-  it('applyRateLimiting and applyBothMiddleware compose handlers', async () => {
-    mockCheck.mockReturnValue({ hasPermission: true });
-    const rateLimited = applyRateLimiting('vikunja_tasks', handler);
-    await expect(rateLimited(4)).resolves.toBe(5);
-
-    const both = applyBothMiddleware('vikunja_tasks', authManager, handler);
-    await expect(both(9)).resolves.toBe(10);
   });
 });

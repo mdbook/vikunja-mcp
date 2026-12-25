@@ -32,6 +32,10 @@ vikunja_auth.status()
 
 // Disconnect and clean up resources
 vikunja_auth.disconnect()
+
+// connect and disconnect are refused when the server logs in from VIKUNJA_URL and
+// VIKUNJA_API_TOKEN, unless VIKUNJA_ALLOW_AUTH_CHANGES=true is set.
+// Connecting again with a different token replaces the old one.
 ```
 
 ### Task Management Examples
@@ -601,8 +605,9 @@ vikunja_teams.update({
 
 // List / add / remove / update members
 vikunja_teams.members({ id: 1, memberSubcommand: "list" })
-vikunja_teams.members({ id: 1, memberSubcommand: "add", userId: 42 })
-vikunja_teams.members({ id: 1, memberSubcommand: "remove", userId: 42 })
+vikunja_teams.members({ id: 1, memberSubcommand: "add", username: "alex" })
+vikunja_teams.members({ id: 1, memberSubcommand: "update", username: "alex", admin: true })
+vikunja_teams.members({ id: 1, memberSubcommand: "remove", username: "alex" })
 
 // Delete a team
 vikunja_teams.delete({ id: 1 })
@@ -857,7 +862,7 @@ This standardized format ensures:
 
 ### Authentication
 - `vikunja_auth` - Authentication management
-  - `connect` - Initialize connection with API token
+  - `connect` - Initialize connection with API token (or replace the current one)
   - `status` - Check authentication status
   - `refresh` - Refresh authentication token
 
@@ -866,6 +871,7 @@ This standardized format ensures:
   - `list` - List tasks with filters
     - Filter by project or get all tasks
     - Support for pagination, search, sorting
+    - Returns one page (about 50 tasks) by default; `allTasks: true` returns every match
     - Filter by completion status (`done` is folded into the server filter when possible)
     - Apply saved filters with `filterId` parameter
     - Hybrid filtering: tries server-side first, falls back to client-side
@@ -1014,7 +1020,8 @@ This standardized format ensures:
   - `delete` - Delete a team by ID (with fallback API support)
   - `members` - Manage membership
     - `memberSubcommand`: `list` (default), `add`, `remove`, `update`
-    - `userId` required for add/remove/update; `admin` optional (required for update)
+    - `username` required for add; remove and update take `username` or `userId`
+    - `admin` optional for add, required for update
 
 ### User Management ✅
 - `vikunja_users` - User operations (fully implemented) **[Requires JWT authentication]**

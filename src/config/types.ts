@@ -31,58 +31,6 @@ export const LoggingConfigSchema = z.object({
 
 export type LoggingConfig = z.infer<typeof LoggingConfigSchema>;
 
-// Individual rate limit settings schema
-const RateLimitSettingsSchema = z.object({
-  requestsPerMinute: z.number().int().positive().default(60),
-  requestsPerHour: z.number().int().positive().default(1000),
-  maxRequestSize: z.number().int().positive().default(1048576), // 1MB
-  maxResponseSize: z.number().int().positive().default(10485760), // 10MB
-  executionTimeout: z.number().int().positive().default(30000), // 30 seconds
-});
-
-// Rate Limiting Configuration Schema - AORP always enabled
-export const RateLimitConfigSchema = z.object({
-  // AORP requires rate limiting to be always enabled for operational resilience
-
-  // Default tool limits
-  default: RateLimitSettingsSchema.default({
-    requestsPerMinute: 60,
-    requestsPerHour: 1000,
-    maxRequestSize: 1048576,
-    maxResponseSize: 10485760,
-    executionTimeout: 30000,
-  }),
-
-  // Expensive tool limits
-  expensive: RateLimitSettingsSchema.default({
-    requestsPerMinute: 10,
-    requestsPerHour: 100,
-    maxRequestSize: 2097152,
-    maxResponseSize: 52428800,
-    executionTimeout: 120000,
-  }),
-
-  // Bulk operation limits
-  bulk: RateLimitSettingsSchema.default({
-    requestsPerMinute: 5,
-    requestsPerHour: 50,
-    maxRequestSize: 5242880,
-    maxResponseSize: 104857600,
-    executionTimeout: 300000,
-  }),
-
-  // Export operation limits
-  export: RateLimitSettingsSchema.default({
-    requestsPerMinute: 2,
-    requestsPerHour: 10,
-    maxRequestSize: 1048576,
-    maxResponseSize: 1073741824,
-    executionTimeout: 600000,
-  }),
-});
-
-export type RateLimitConfig = z.infer<typeof RateLimitConfigSchema>;
-
 // AORP is always enabled - no feature flags needed
 export type FeatureFlagsConfig = Record<string, never>;
 
@@ -91,7 +39,6 @@ export const ApplicationConfigSchema = z.object({
   environment: z.nativeEnum(Environment).default(Environment.DEVELOPMENT),
   auth: AuthConfigSchema.prefault({}),
   logging: LoggingConfigSchema.prefault({}),
-  rateLimiting: RateLimitConfigSchema.prefault({}),
   // AORP is always enabled - no feature flags needed
 });
 

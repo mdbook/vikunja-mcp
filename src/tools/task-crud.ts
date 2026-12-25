@@ -17,6 +17,7 @@ import type { TaskListingArgs } from './tasks/types/filters';
 import type { CreateTaskArgs, UpdateTaskArgs, DeleteTaskArgs, GetTaskArgs } from './tasks/crud/index';
 import { createTask, getTask, updateTask, deleteTask } from './tasks/crud/index';
 import { TaskFilteringOrchestrator } from './tasks/filtering/index';
+import { describeTruncation } from '../utils/filtering/paginateTasks';
 import { createAuthRequiredError, handleFetchError } from '../utils/error-handler';
 import { createSuccessResponse, formatMcpResponse } from '../utils/simple-response';
 
@@ -58,17 +59,9 @@ async function listTasks(
     // Type the filtering metadata properly
     const filteringMetadata = metadata;
 
-    // Surface possible truncation in the summary line so a capped sweep is
-    // never silent — the caller should re-run with allTasks:true to be sure.
-    const truncationNote = !metadata.possiblyTruncated
-      ? ''
-      : metadata.paginationMode === 'auto'
-        ? ' (page limit reached — more may exist; narrow the filter)'
-        : ' (page full — more may exist; pass allTasks:true to fetch all)';
-
     const response = createSuccessResponse(
       'list-tasks',
-      `Found ${tasks.length} tasks${filteringMessage}${truncationNote}`,
+      `Found ${tasks.length} tasks${filteringMessage}${describeTruncation(metadata)}`,
       { tasks: tasks as unknown as Task[] }, // Convert from node-vikunja Task to our Task interface
       {
         count: tasks.length,

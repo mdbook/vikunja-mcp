@@ -8,7 +8,6 @@ import { isMCPError, hasStatusCode } from '../../src/utils/error-handler';
 import { MCPError, ErrorCode } from '../../src/types/errors';
 import { createTaskErrorResponse } from '../../src/tools/tasks/crud/TaskResponseFormatter';
 import { createCircuitBreaker, getHealthStats } from '../../src/utils/retry';
-import { SimplifiedRateLimitMiddleware } from '../../src/middleware/simplified-rate-limit';
 import { logger } from '../../src/utils/logger';
 
 jest.mock('../../src/utils/logger', () => ({
@@ -69,28 +68,5 @@ describe('misc coverage helpers', () => {
     expect(logger.warn).toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalled();
     expect(getHealthStats(breaker)).toBeDefined();
-  });
-
-  it('rate-limit circuit breaker event handlers log state changes', () => {
-    const middleware = new SimplifiedRateLimitMiddleware(undefined, true);
-    const minute = (middleware as unknown as {
-      minuteStoreBreaker: { emit: (e: string) => void };
-    }).minuteStoreBreaker;
-    const hour = (middleware as unknown as {
-      hourStoreBreaker: { emit: (e: string) => void };
-    }).hourStoreBreaker;
-
-    minute.emit('open');
-    minute.emit('halfOpen');
-    minute.emit('close');
-    hour.emit('open');
-    hour.emit('halfOpen');
-    hour.emit('close');
-
-    expect(logger.error).toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalled();
-    expect(logger.info).toHaveBeenCalled();
-
-    middleware.clearSession();
   });
 });

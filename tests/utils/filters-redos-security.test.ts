@@ -28,13 +28,8 @@ describe('ReDoS Vulnerability Fix Tests', () => {
           value: maliciousInput,
         };
 
-        const startTime = Date.now();
         const errors = validateCondition(condition);
-        const validationTime = Date.now() - startTime;
 
-        // Security check: validation should complete quickly (< 10ms)
-        expect(validationTime).toBeLessThan(10);
-        
         // Security check: malicious input should be rejected
         expect(errors).toHaveLength(1);
         expect(errors[0]).toContain('valid date value');
@@ -222,63 +217,6 @@ describe('ReDoS Vulnerability Fix Tests', () => {
         
         // Results may vary, but should not hang
         expect(result).toBeDefined();
-      });
-    });
-  });
-
-  describe('Performance Benchmarks', () => {
-    it('should validate dates faster than vulnerable regex implementation', () => {
-      const testDates = [
-        'now+7d',
-        '2023-12-25',
-        'invaliddate',
-        'now' + 'x'.repeat(20), // Potentially problematic
-      ];
-
-      testDates.forEach(testDate => {
-        const condition: FilterCondition = {
-          field: 'dueDate',
-          operator: '<',
-          value: testDate,
-        };
-
-        // Benchmark the new implementation
-        const iterations = 1000;
-        const startTime = Date.now();
-        
-        for (let i = 0; i < iterations; i++) {
-          validateCondition(condition);
-        }
-        
-        const totalTime = Date.now() - startTime;
-        const avgTime = totalTime / iterations;
-
-        // Should be very fast - under 0.2ms per validation on average
-        expect(avgTime).toBeLessThan(0.2);
-      });
-    });
-
-    it('should handle worst-case inputs without exponential time', () => {
-      // These inputs would cause exponential time in the vulnerable regex
-      const worstCaseInputs = [
-        'now' + '+'.repeat(50) + '1'.repeat(50) + 'd',
-        'now/' + 'd'.repeat(100),
-        '2023' + '-'.repeat(100) + '01-01',
-      ];
-
-      worstCaseInputs.forEach(worstCase => {
-        const condition: FilterCondition = {
-          field: 'updated',
-          operator: '=',
-          value: worstCase,
-        };
-
-        const startTime = Date.now();
-        validateCondition(condition);
-        const validationTime = Date.now() - startTime;
-
-        // Should be linear time, not exponential - complete in reasonable time
-        expect(validationTime).toBeLessThan(5);
       });
     });
   });

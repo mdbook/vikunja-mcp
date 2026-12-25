@@ -12,11 +12,7 @@ import { parseMarkdown } from '../utils/markdown';
 // Mock the clearGlobalClientFactory function
 jest.mock('../../src/client', () => ({
   clearGlobalClientFactory: jest.fn(),
-}));
-
-// Mock the direct middleware to bypass middleware
-jest.mock('../../src/middleware/direct-middleware', () => ({
-  applyRateLimiting: jest.fn((toolName, handler) => handler),
+  setGlobalClientFactory: jest.fn(),
 }));
 
 // Mock security utils
@@ -107,11 +103,12 @@ describe('Auth Tool', () => {
       expect(markdown).toContain('api-token');
     });
 
-    it('should return already connected message when authenticating to same URL', async () => {
-      // Mock getStatus to return authenticated
-      mockAuthManager.getStatus.mockReturnValue({
-        authenticated: true,
+    it('should return already connected message for the same URL and token', async () => {
+      mockAuthManager.isAuthenticated.mockReturnValue(true);
+      mockAuthManager.getSession.mockReturnValue({
         apiUrl: 'https://vikunja.example.com',
+        apiToken: 'tk_test-token-123',
+        authType: 'api-token',
       });
 
       const result = await callTool('connect', {
@@ -509,11 +506,10 @@ describe('Auth Tool', () => {
       expect(markdown).toContain('auth-refresh');
     });
 
-    it('should validate URL format', async () => {
-      await expect(callTool('connect', {
-        apiUrl: 'not-a-valid-url',
-        apiToken: 'tk_test-token-123',
-      })).rejects.toThrow();
+    it('should validate URL format in the tool schema', () => {
+      const { apiUrl } = mockServer.tool.mock.calls[0][2];
+      expect(apiUrl.safeParse('not-a-valid-url').success).toBe(false);
+      expect(apiUrl.safeParse('https://vikunja.example.com').success).toBe(true);
     });
 
     it('should handle empty string parameters', async () => {

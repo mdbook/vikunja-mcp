@@ -9,7 +9,6 @@ import type {
   ConfigLoadOptions,
   AuthConfig,
   LoggingConfig,
-  RateLimitConfig,
 } from './types';
 import {
   Environment,
@@ -24,7 +23,6 @@ import { logger } from '../utils/logger';
  */
 type EnvironmentProfile = {
   logging?: Partial<LoggingConfig>;
-  rateLimiting?: Partial<RateLimitConfig>;
   auth?: Partial<AuthConfig>;
   // AORP is always enabled - no feature flags needed
 };
@@ -156,11 +154,6 @@ export class ConfigurationManager {
   public async getLoggingConfig(): Promise<LoggingConfig> {
     const config = await this.getConfiguration();
     return config.logging;
-  }
-
-  public async getRateLimitConfig(): Promise<RateLimitConfig> {
-    const config = await this.getConfiguration();
-    return config.rateLimiting;
   }
 
   /**
@@ -295,15 +288,6 @@ export class ConfigurationManager {
         mcpMode: this.config.auth.mcpMode,
       },
       logging: this.config.logging,
-      rateLimiting: {
-        // AORP requires rate limiting to always be enabled
-        profiles: {
-          default: this.config.rateLimiting.default.requestsPerMinute,
-          expensive: this.config.rateLimiting.expensive.requestsPerMinute,
-          bulk: this.config.rateLimiting.bulk.requestsPerMinute,
-          export: this.config.rateLimiting.export.requestsPerMinute,
-        },
-      },
       // AORP is always enabled - no feature flags needed
     };
     

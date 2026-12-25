@@ -41,6 +41,38 @@ describe('Teams Tool', () => {
     updated: '2025-01-01T00:00:00Z',
   };
 
+  type ApiTeam = Team & {
+    is_public?: boolean;
+    members?: Array<{ id: number; username: string; admin: boolean }> | null;
+  };
+
+  /** Answers the team routes the way Vikunja does, with a real admin toggle. */
+  function mockTeamApi(initial: ApiTeam, { toggleWorks = true } = {}) {
+    const team = structuredClone(initial);
+    const calls: Array<{ method: string; url: string; body: any }> = [];
+    global.fetch = jest.fn(async (url: string, init: { method: string; body?: string }) => {
+      const body = init.body === undefined ? undefined : JSON.parse(init.body);
+      calls.push({ method: init.method, url, body });
+      const toggled = /\/members\/([^/]+)\/admin$/.exec(url)?.[1];
+      let answer: unknown = structuredClone(team);
+      if (toggled !== undefined) {
+        const member = team.members?.find((m) => m.username === toggled);
+        if (member && toggleWorks) member.admin = !member.admin;
+        answer = member;
+      } else if (url.includes('/members')) {
+        answer = { message: 'ok' };
+      } else if (init.method === 'POST') {
+        answer = { ...team, ...body };
+      }
+      return { ok: true, json: async () => answer };
+    }) as any;
+    return { team, writes: () => calls.filter((call) => call.method !== 'GET') };
+  }
+
+  function mockApiError(message: string) {
+    global.fetch = jest.fn(async () => ({ ok: false, status: 404, text: async () => message })) as any;
+  }
+
   beforeEach(() => {
     // Setup mock client
     mockClient = {
@@ -294,70 +326,30 @@ describe('Teams Tool', () => {
       );
     });
 
-    it('should update a team name', async () => {
-      const updatedTeam = { ...mockTeam, name: 'Updated Team Name' };
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: jest.fn().mockResolvedValue(updatedTeam),
-      } as any);
-
-      const result = await callTool('update', { id: 1, name: 'Updated Team Name' });
-
-      expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1', {
-        method: 'PUT',
-        headers: {
-          Authorization: 'Bearer test-token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: 'Updated Team Name' }),
-      });
-
-      const markdown = result.content[0].text;
-      expect(markdown).toContain("## ✅ Success");
-      expect(markdown).toContain("**Operation:** update-team");
-      expect(markdown).toContain('Team "Updated Team Name" updated successfully');
-    });
-
-    it('should update team description', async () => {
-      const updatedTeam = { ...mockTeam, description: 'New description' };
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: jest.fn().mockResolvedValue(updatedTeam),
-      } as any);
+    it('should POST the whole team, changing only the given fields', async () => {
+      const api = mockTeamApi({ ...mockTeam, is_public: true });
 
       const result = await callTool('update', { id: 1, description: 'New description' });
 
-      expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1', {
-        method: 'PUT',
-        headers: {
-          Authorization: 'Bearer test-token',
-          'Content-Type': 'application/json',
+      expect(api.writes()).toEqual([
+        {
+          method: 'POST',
+          url: 'https://vikunja.example.com/teams/1',
+          body: { name: 'Test Team', description: 'New description', is_public: true },
         },
-        body: JSON.stringify({ description: 'New description' }),
-      });
-
+      ]);
       const markdown = result.content[0].text;
-      expect(markdown).toContain("## ✅ Success");
-      expect(markdown).toContain("**Operation:** update-team");
+      expect(markdown).toContain('**Operation:** update-team');
+      expect(markdown).toContain('Team "Test Team" updated successfully');
     });
 
-    it('should update both name and description', async () => {
-      const updatedTeam = { ...mockTeam, name: 'Updated', description: 'Updated desc' };
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: jest.fn().mockResolvedValue(updatedTeam),
-      } as any);
+    it('should update the name', async () => {
+      const api = mockTeamApi({ ...mockTeam });
 
-      await callTool('update', { id: 1, name: 'Updated', description: 'Updated desc' });
+      const result = await callTool('update', { id: 1, name: 'Updated' });
 
-      expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1', {
-        method: 'PUT',
-        headers: {
-          Authorization: 'Bearer test-token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: 'Updated', description: 'Updated desc' }),
-      });
+      expect(api.writes()[0]?.body).toEqual({ name: 'Updated', description: 'Test team description' });
+      expect(result.content[0].text).toContain('Team "Updated" updated successfully');
     });
 
     it('should handle API errors when updating team', async () => {
@@ -500,278 +492,159 @@ describe('Teams Tool', () => {
     });
 
     describe('members list subcommand', () => {
-      it('should list team members by default', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(mockMembers),
-        } as any);
+      it.each([undefined, 'list'])('should read the members from the team (%s)', async (memberSubcommand) => {
+        mockTeamApi({ ...mockTeam, members: mockMembers });
 
-        const result = await callTool('members', { id: 1 });
+        const result = await callTool('members', { id: 1, memberSubcommand });
 
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members', {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
-          },
-        });
-
+        expect((global.fetch as jest.Mock).mock.calls.map(([url]) => url)).toEqual([
+          'https://vikunja.example.com/teams/1',
+        ]);
         const markdown = result.content[0].text;
-        expect(markdown).toContain("## ✅ Success");
-        expect(markdown).toContain("**Operation:** list-team-members");
+        expect(markdown).toContain('**Operation:** list-team-members');
         expect(markdown).toContain('Retrieved 2 members');
       });
 
-      it('should list team members explicitly', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(mockMembers),
-        } as any);
-
-        const result = await callTool('members', { id: 1, memberSubcommand: 'list' });
-
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members', {
-          method: 'GET',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
-          },
-        });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain('Retrieved 2 members');
-      });
-
-      it('should handle single member response', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(mockMembers[0]),
-        } as any);
-
-        const result = await callTool('members', { id: 1, memberSubcommand: 'list' });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain('Retrieved 1 member');
+      it('should count a single member and a team without members', async () => {
+        mockTeamApi({ ...mockTeam, members: [mockMembers[0]!] });
+        expect((await callTool('members', { id: 1 })).content[0].text).toMatch(/Retrieved 1 member\n/);
+        mockTeamApi({ ...mockTeam, members: null });
+        expect((await callTool('members', { id: 1 })).content[0].text).toContain('Retrieved 0 members');
       });
 
       it('should handle API errors when listing members', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: false,
-          status: 404,
-          text: jest.fn().mockResolvedValue('Team not found'),
-        } as any);
-
-        await expect(callTool('members', { id: 999, memberSubcommand: 'list' })).rejects.toThrow(
+        mockApiError('Team not found');
+        await expect(callTool('members', { id: 999 })).rejects.toThrow(
           'Failed to list members for team 999',
         );
       });
     });
 
     describe('members add subcommand', () => {
-      it('should require user ID', async () => {
-        await expect(callTool('members', { id: 1, memberSubcommand: 'add' })).rejects.toThrow(
-          'User ID is required',
-        );
+      it('should require a username, also when a user ID is given', async () => {
+        await expect(
+          callTool('members', { id: 1, memberSubcommand: 'add', userId: 3 }),
+        ).rejects.toThrow('username is required to add a member');
       });
 
-      it('should validate user ID', async () => {
-        await expect(callTool('members', { id: 1, memberSubcommand: 'add', userId: 'invalid' })).rejects.toThrow(
-          'userId must be a positive integer',
-        );
-      });
-
-      it('should add a member to team', async () => {
-        const newMember = { ...mockMembers[0], id: 3 };
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(newMember),
-        } as any);
-
-        const result = await callTool('members', { id: 1, memberSubcommand: 'add', userId: 3 });
-
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members', {
-          method: 'PUT',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ username: '3' }),
-        });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain("## ✅ Success");
-        expect(markdown).toContain("**Operation:** add-team-member");
-        expect(markdown).toContain('User 3 added to team successfully');
-      });
-
-      it('should add a member as admin', async () => {
-        const newMember = { ...mockMembers[0], id: 3, admin: true };
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(newMember),
-        } as any);
+      it.each([undefined, true])('should add by username (admin: %s)', async (admin) => {
+        const api = mockTeamApi({ ...mockTeam, members: mockMembers });
 
         const result = await callTool('members', {
           id: 1,
           memberSubcommand: 'add',
-          userId: 3,
-          admin: true,
+          username: 'user3',
+          admin,
         });
 
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members', {
-          method: 'PUT',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
+        expect(api.writes()).toEqual([
+          {
+            method: 'PUT',
+            url: 'https://vikunja.example.com/teams/1/members',
+            body: admin === undefined ? { username: 'user3' } : { username: 'user3', admin },
           },
-          body: JSON.stringify({ username: '3', admin: true }),
-        });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain('User 3 added to team successfully');
+        ]);
+        expect(result.content[0].text).toContain('User user3 added to team successfully');
       });
 
       it('should handle API errors when adding member', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: false,
-          status: 404,
-          text: jest.fn().mockResolvedValue('User not found'),
-        } as any);
-
+        mockApiError('User not found');
         await expect(
-          callTool('members', { id: 1, memberSubcommand: 'add', userId: 999 }),
-        ).rejects.toThrow('Failed to add user 999 to team 1');
+          callTool('members', { id: 1, memberSubcommand: 'add', username: 'nobody' }),
+        ).rejects.toThrow('Failed to add user nobody to team 1');
       });
     });
 
     describe('members remove subcommand', () => {
-      it('should require user ID', async () => {
+      it('should require a member', async () => {
         await expect(callTool('members', { id: 1, memberSubcommand: 'remove' })).rejects.toThrow(
-          'User ID is required',
+          'username or userId is required',
         );
-      });
-
-      it('should validate user ID', async () => {
         await expect(
           callTool('members', { id: 1, memberSubcommand: 'remove', userId: 'invalid' }),
         ).rejects.toThrow('userId must be a positive integer');
       });
 
-      it('should remove a member from team', async () => {
-        const deleteResult = { message: 'The team member was successfully deleted.' };
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(deleteResult),
-        } as any);
+      it.each([{ username: 'user2' }, { userId: 2 }, { userId: '2' }])(
+        'should delete by username, given %j',
+        async (who) => {
+          const api = mockTeamApi({ ...mockTeam, members: mockMembers });
 
-        const result = await callTool('members', { id: 1, memberSubcommand: 'remove', userId: 2 });
+          const result = await callTool('members', { id: 1, memberSubcommand: 'remove', ...who });
 
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members/2', {
-          method: 'DELETE',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
-          },
-        });
+          expect(api.writes()).toEqual([
+            { method: 'DELETE', url: 'https://vikunja.example.com/teams/1/members/user2', body: undefined },
+          ]);
+          expect(result.content[0].text).toContain('User user2 removed from team successfully');
+        },
+      );
 
-        const markdown = result.content[0].text;
-        expect(markdown).toContain("## ✅ Success");
-        expect(markdown).toContain("**Operation:** remove-team-member");
-        expect(markdown).toContain('User 2 removed from team successfully');
+      it('should refuse a user ID that is not in the team', async () => {
+        const api = mockTeamApi({ ...mockTeam, members: mockMembers });
+        await expect(
+          callTool('members', { id: 1, memberSubcommand: 'remove', userId: 999 }),
+        ).rejects.toThrow('User with ID 999 is not a member of team 1');
+        expect(api.writes()).toEqual([]);
       });
 
       it('should handle API errors when removing member', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: false,
-          status: 404,
-          text: jest.fn().mockResolvedValue('Member not found'),
-        } as any);
-
+        mockApiError('Member not found');
         await expect(
           callTool('members', { id: 1, memberSubcommand: 'remove', userId: 999 }),
         ).rejects.toThrow('Failed to remove user 999 from team 1');
+        await expect(
+          callTool('members', { id: 1, memberSubcommand: 'remove', username: 'nobody' }),
+        ).rejects.toThrow('Failed to remove user nobody from team 1');
       });
     });
 
     describe('members update subcommand', () => {
-      it('should require user ID', async () => {
-        await expect(callTool('members', { id: 1, memberSubcommand: 'update', admin: true })).rejects.toThrow(
-          'User ID is required',
-        );
-      });
-
-      it('should require admin flag', async () => {
+      it('should require a member and the admin flag', async () => {
+        await expect(
+          callTool('members', { id: 1, memberSubcommand: 'update', admin: true }),
+        ).rejects.toThrow('username or userId is required');
         await expect(
           callTool('members', { id: 1, memberSubcommand: 'update', userId: 2 }),
         ).rejects.toThrow('Admin flag is required for updating member');
       });
 
-      it('should update member admin status to true', async () => {
-        const updatedMember = { ...mockMembers[1], admin: true };
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(updatedMember),
-        } as any);
+      it.each([
+        { who: { userId: 2 }, admin: true, username: 'user2' },
+        { who: { username: 'user1' }, admin: false, username: 'user1' },
+      ])('should set admin of $username to $admin', async ({ who, admin, username }) => {
+        const api = mockTeamApi({ ...mockTeam, members: mockMembers });
 
-        const result = await callTool('members', {
-          id: 1,
-          memberSubcommand: 'update',
-          userId: 2,
-          admin: true,
-        });
+        const result = await callTool('members', { id: 1, memberSubcommand: 'update', ...who, admin });
 
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members/2', {
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
+        expect(api.writes()).toEqual([
+          {
+            method: 'POST',
+            url: `https://vikunja.example.com/teams/1/members/${username}/admin`,
+            body: undefined,
           },
-          body: JSON.stringify({ username: '2', admin: true }),
-        });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain("## ✅ Success");
-        expect(markdown).toContain("**Operation:** update-team-member");
-        expect(markdown).toContain('User 2 updated in team successfully');
+        ]);
+        expect(api.team.members?.find((m) => m.username === username)?.admin).toBe(admin);
+        expect(result.content[0].text).toContain(`User ${username} updated in team successfully`);
       });
 
-      it('should update member admin status to false', async () => {
-        const updatedMember = { ...mockMembers[0], admin: false };
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: true,
-          json: jest.fn().mockResolvedValue(updatedMember),
-        } as any);
+      it('should not call the toggle when the flag is already right', async () => {
+        const api = mockTeamApi({ ...mockTeam, members: mockMembers });
+        await callTool('members', { id: 1, memberSubcommand: 'update', userId: 1, admin: true });
+        expect(api.writes()).toEqual([]);
+      });
 
-        const result = await callTool('members', {
-          id: 1,
-          memberSubcommand: 'update',
-          userId: 1,
-          admin: false,
-        });
-
-        expect(global.fetch).toHaveBeenCalledWith('https://vikunja.example.com/teams/1/members/1', {
-          method: 'POST',
-          headers: {
-            Authorization: 'Bearer test-token',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ username: '1', admin: false }),
-        });
-
-        const markdown = result.content[0].text;
-        expect(markdown).toContain('User 1 updated in team successfully');
+      it('should fail when the flag did not change', async () => {
+        mockTeamApi({ ...mockTeam, members: mockMembers }, { toggleWorks: false });
+        await expect(
+          callTool('members', { id: 1, memberSubcommand: 'update', userId: 2, admin: true }),
+        ).rejects.toThrow('admin is still false after the change');
       });
 
       it('should handle API errors when updating member', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-          ok: false,
-          status: 404,
-          text: jest.fn().mockResolvedValue('Member not found'),
-        } as any);
-
+        mockApiError('Member not found');
         await expect(
-          callTool('members', { id: 1, memberSubcommand: 'update', userId: 999, admin: true }),
-        ).rejects.toThrow('Failed to update user 999 in team 1');
+          callTool('members', { id: 1, memberSubcommand: 'update', username: 'nobody', admin: true }),
+        ).rejects.toThrow('Failed to update user nobody in team 1');
       });
     });
 

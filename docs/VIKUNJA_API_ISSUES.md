@@ -96,14 +96,11 @@ curl -X GET 'https://your-vikunja-instance.com/api/v1/projects' \
 
 **Description:** The team-related endpoints have limited functionality compared to other resources.
 
-**Missing Endpoints:**
-- GET `/teams/{id}` - Cannot retrieve specific team details
-- PUT `/teams/{id}` - Cannot update team information
-- GET `/teams/{id}/members` - Cannot list team members
-
-**Note:** DELETE `/teams/{id}` is available and has been implemented in the MCP server.
-
-**Impact:** Team management is partially limited, making it difficult to build complete team-based features.
+**How the MCP server handles it:**
+- There is no `/teams/{id}/members` list route. Members come with GET `/teams/{id}`.
+- Team update is POST `/teams/{id}` and needs the name, so the server reads the team first.
+- Members are added (PUT `/teams/{id}/members`) and removed (DELETE `/teams/{id}/members/{username}`) by username, not user ID.
+- POST `/teams/{id}/members/{username}/admin` flips the admin flag and takes no value, so the server reads the flag before and after.
 
 ## 4. Bulk Operations Not Implemented
 

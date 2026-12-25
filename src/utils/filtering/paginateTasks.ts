@@ -52,6 +52,18 @@ export interface PaginationOutcome {
   possiblyTruncated?: boolean;
 }
 
+/** Summary-line note for a result that may be incomplete, so a capped list is never silent. */
+export function describeTruncation(
+  metadata: Partial<Pick<PaginationOutcome, 'paginationMode' | 'possiblyTruncated'>>,
+): string {
+  if (!metadata.possiblyTruncated) {
+    return '';
+  }
+  return metadata.paginationMode === 'auto'
+    ? ' (page limit reached — more may exist; narrow the filter)'
+    : ' (page full — more may exist; pass allTasks:true to fetch all)';
+}
+
 /**
  * Fetch task pages according to the single-page / auto-paginate contract.
  *

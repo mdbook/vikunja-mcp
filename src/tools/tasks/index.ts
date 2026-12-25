@@ -14,6 +14,7 @@ import { storageManager } from '../../storage';
 import { relationSchema, handleRelationSubcommands } from '../tasks-relations';
 import { TaskFilteringOrchestrator } from './filtering';
 import type { TaskListingArgs } from './types/filters';
+import { describeTruncation } from '../../utils/filtering/paginateTasks';
 import { createAuthRequiredError, handleFetchError } from '../../utils/error-handler';
 import { formatAorpAsMarkdown } from '../../utils/response-factory';
 
@@ -62,7 +63,7 @@ async function listTasks(
     const taskCount = filteringResult.tasks?.length || 0;
     const response = createTaskResponse(
       'list-tasks',
-      `Found ${taskCount} tasks${filteringMessage}`,
+      `Found ${taskCount} tasks${filteringMessage}${describeTruncation(filteringResult.metadata ?? {})}`,
       { tasks: filteringResult.tasks || [] },
       {
         timestamp: new Date().toISOString(),
@@ -171,6 +172,10 @@ export function registerTasksTool(
       // List specific filters
       allProjects: z.boolean().optional(),
       done: z.boolean().optional(),
+      allTasks: z
+        .boolean()
+        .optional()
+        .describe('list: return every match. Without it one page is returned, which Vikunja caps at about 50 tasks.'),
       // Comment fields
       comment: z.string().optional(),
       commentId: z.number().optional(),

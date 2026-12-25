@@ -18,7 +18,6 @@ describe('ConfigurationManager', () => {
     delete process.env.DEBUG;
     delete process.env.VIKUNJA_URL;
     delete process.env.VIKUNJA_API_TOKEN;
-    delete process.env.RATE_LIMIT_ENABLED;
 
     ConfigurationManager.reset();
   });
@@ -73,7 +72,6 @@ describe('ConfigurationManager', () => {
 
       expect(config.logging.level).toBe('debug');
       expect(config.logging.environment).toBe(Environment.DEVELOPMENT);
-      expect(config.rateLimiting.default.requestsPerMinute).toBe(60);
     });
 
     it('should apply test environment profile', async () => {
@@ -135,27 +133,11 @@ describe('ConfigurationManager', () => {
       await expect(manager.getConfiguration()).rejects.toThrow(ConfigurationError);
     });
 
-    it('should reject negative numeric values for rate limits', async () => {
-      const manager = ConfigurationManager.getInstance({
-        sources: {
-          rateLimiting: {
-            default: {
-              requestsPerMinute: -1,
-            },
-          },
-        },
-      });
-
-      await expect(manager.getConfiguration()).rejects.toThrow(ConfigurationError);
-    });
-
     it('should provide detailed validation errors', async () => {
       const manager = ConfigurationManager.getInstance({
         sources: {
-          rateLimiting: {
-            default: {
-              requestsPerMinute: 'not-a-number',
-            },
+          logging: {
+            level: 'verbose',
           },
         },
       });
@@ -166,7 +148,7 @@ describe('ConfigurationManager', () => {
       } catch (error) {
         expect(error).toBeInstanceOf(ConfigurationError);
         expect((error as Error).message).toContain('Configuration validation failed');
-        expect((error as Error).message).toContain('requestsPerMinute');
+        expect((error as Error).message).toContain('logging.level');
       }
     });
   });
@@ -199,22 +181,6 @@ describe('ConfigurationManager', () => {
       const loggingConfig = await manager.getLoggingConfig();
 
       expect(loggingConfig.level).toBe('warn');
-    });
-
-    it('should return rate limiting configuration section', async () => {
-      const manager = ConfigurationManager.getInstance({
-        sources: {
-          rateLimiting: {
-            default: {
-              requestsPerMinute: 30,
-            },
-          },
-        },
-      });
-
-      const rateLimitConfig = await manager.getRateLimitConfig();
-
-      expect(rateLimitConfig.default.requestsPerMinute).toBe(30);
     });
 
     it('should check if feature is enabled', () => {
