@@ -14,6 +14,11 @@
 - Store `percentDone` as Vikunja's 0-1 and show it as 0-100. Progress saved by earlier versions as 0-100 shows 100 times too large until it is set again ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
 - Refuse `repeatMode` without `repeatAfter` on updates, numeric ids in assignee filters, and `&&` mixed with `||` without brackets ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
 - Make results complete: date and percent filters reach the server, `allTasks` reports its page limit, partly failed bulk jobs list created ids and deleted tasks, comments show their author, and an outage says Vikunja is unreachable ([ticket 4987](https://tickets.mdbook.me/tasks/4987)).
+- Build the container image only after npm audit, lint, typecheck, tests and build pass ([ticket 5000](https://tickets.mdbook.me/tasks/5000)).
+- `vikunja_auth` connect uses a new token given for the same URL. Connect and disconnect are refused when the login comes from the environment, unless `VIKUNJA_ALLOW_AUTH_CHANGES=true` ([ticket 5000](https://tickets.mdbook.me/tasks/5000)).
+- Remove the rate limiter with its size and timeout limits. It only covered `vikunja_auth`. The `RATE_LIMIT_*`, `MAX_*_SIZE` and `TOOL_TIMEOUT` variables have no effect; the `RATE_LIMIT_EXCEEDED`, `REQUEST_TOO_LARGE` and `TIMEOUT_ERROR` error codes are gone ([ticket 5000](https://tickets.mdbook.me/tasks/5000)).
+- Project move keeps the project's other fields and can move to the root. Team update, member list, remove and admin change use Vikunja's routes; adding a member takes `username` instead of `userId` ([ticket 5000](https://tickets.mdbook.me/tasks/5000)).
+- `vikunja_tasks` list accepts `allTasks` and says when a page is full, like `vikunja_task_crud` ([ticket 5000](https://tickets.mdbook.me/tasks/5000)).
 
 ## 0.3.2 — 2026-08-11
 

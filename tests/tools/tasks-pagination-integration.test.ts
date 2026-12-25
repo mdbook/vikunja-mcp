@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AuthManager } from '../../src/auth/AuthManager';
 import type { Task, GetTasksParams } from 'node-vikunja';
+import { z } from 'zod';
 
 jest.mock('../../src/client', () => ({
   getClientFromContext: jest.fn(),
@@ -40,6 +41,7 @@ jest.mock('../../src/storage/index', () => ({
 
 import { getClientFromContext } from '../../src/client';
 import { registerTaskCrudTool } from '../../src/tools/task-crud';
+import { registerTasksTool } from '../../src/tools/tasks';
 
 const mockedGetClient = getClientFromContext as jest.MockedFunction<typeof getClientFromContext>;
 
@@ -55,8 +57,8 @@ function makeTasks(count: number, offset = 0): Task[] {
 
 /**
  * A faithful Vikunja-like getAllTasks over a fixed N-row store: it honours
- * `page`/`per_page` the way the server does (offset = (page-1)*per_page, capped
- * at MaxItemsPerPage), so the probe's offset math is genuinely exercised — a
+ * `page`/`per_page` the way the server does (per_page is capped at MaxItemsPerPage
+ * first, then offset = (page-1)*per_page), so the probe's offset math is genuinely exercised — a
  * wrong probe offset would read inside the returned page and false-positive.
  */
 function makeOffsetRespectingGetAllTasks(total: number, cap = 50) {
@@ -64,13 +66,15 @@ function makeOffsetRespectingGetAllTasks(total: number, cap = 50) {
   return jest.fn((params?: GetTasksParams): Promise<Task[]> => {
     const page = params?.page ?? 1;
     const perPage = params?.per_page ?? cap;
-    const offset = (page - 1) * perPage;
     const limit = Math.min(perPage, cap);
+    const offset = (page - 1) * limit;
     return Promise.resolve(store.slice(offset, offset + limit));
   });
 }
 
-function captureHandler(): Handler {
+function captureHandler(
+  register: typeof registerTaskCrudTool | typeof registerTasksTool = registerTaskCrudTool,
+): Handler {
   const tool = jest.fn();
   const server = { tool } as unknown as McpServer;
   const auth = {
@@ -81,8 +85,11 @@ function captureHandler(): Handler {
       userId: 1,
     }),
   };
-  registerTaskCrudTool(server, auth as unknown as AuthManager);
-  return tool.mock.calls[0][3] as Handler;
+  register(server, auth as unknown as AuthManager);
+  // Parse like the MCP SDK does: arguments missing from the schema are dropped.
+  const schema = z.object(tool.mock.calls[0][2] as z.ZodRawShape);
+  const handler = tool.mock.calls[0][3] as Handler;
+  return (args) => handler(schema.parse(args));
 }
 
 describe('task list pagination truncation (integration)', () => {
@@ -150,5 +157,29 @@ describe('task list pagination truncation (integration)', () => {
     expect(md).not.toContain('page full');
     // 30 < 50 → below the cap threshold → single request, no lookahead
     expect(getAllTasks).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ['vikunja_task_crud', registerTaskCrudTool, { operation: 'list' }],
+    ['vikunja_tasks', registerTasksTool, { subcommand: 'list' }],
+  ] as const)('%s', (_name, register, list) => {
+    beforeEach(() => {
+      mockedGetClient.mockResolvedValue({
+        tasks: { getAllTasks: makeOffsetRespectingGetAllTasks(60), getProjectTasks: jest.fn() },
+      } as never);
+    });
+
+    it('returns all of 60 tasks with allTasks', async () => {
+      const text = (await captureHandler(register)({ ...list, allTasks: true })).content[0].text;
+      expect(text).toContain('Found 60 tasks');
+      expect(text).toContain('Task 60');
+      expect(text).not.toContain('possiblyTruncated');
+    });
+
+    it('returns one page without it and says more exist', async () => {
+      const text = (await captureHandler(register)({ ...list })).content[0].text;
+      expect(text).toContain('Found 50 tasks (page full');
+      expect(text).toContain('pass allTasks:true');
+    });
   });
 });

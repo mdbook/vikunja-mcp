@@ -66,6 +66,7 @@ in the MCP entry's `env` object; you do not need a `.env` file for this setup.
 | --- | --- | --- |
 | `VIKUNJA_URL` | Full API base URL ending in `/api/v1` | Required for automatic connection |
 | `VIKUNJA_API_TOKEN` | API token (`tk_` prefix) or JWT | Required for automatic connection |
+| `VIKUNJA_ALLOW_AUTH_CHANGES` | `true` lets clients use `vikunja_auth` connect and disconnect although the login is set here | `false` |
 | `DEBUG` | Debug logging | `false` |
 | `LOG_LEVEL` | `error`, `warn`, `info` or `debug` | `info` (`debug` when `DEBUG=true`) |
 | `VIKUNJA_BULK_WRITE_CONCURRENCY` | Parallel bulk writes | `1` (safe for SQLite) |

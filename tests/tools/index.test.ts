@@ -94,7 +94,7 @@ describe('Tool Registration', () => {
 
       // Assert - verify only auth and tasks tools are registered when no clientFactory
       expect(registerAuthTool).toHaveBeenCalledTimes(1);
-      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager);
+      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager, undefined);
 
       expect(registerTasksTool).toHaveBeenCalledTimes(1);
       expect(registerTasksTool).toHaveBeenCalledWith(mockServer, mockAuthManager, undefined);
@@ -122,7 +122,7 @@ describe('Tool Registration', () => {
 
       // Assert - verify all tools except users and export are registered
       expect(registerAuthTool).toHaveBeenCalledTimes(1);
-      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager);
+      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);
 
       expect(registerTasksTool).toHaveBeenCalledTimes(1);
       expect(registerTasksTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);
@@ -164,7 +164,7 @@ describe('Tool Registration', () => {
 
       // Assert - verify all tools are registered
       expect(registerAuthTool).toHaveBeenCalledTimes(1);
-      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager);
+      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);
 
       expect(registerTasksTool).toHaveBeenCalledTimes(1);
       expect(registerTasksTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);
@@ -207,7 +207,7 @@ describe('Tool Registration', () => {
 
       // Assert - other tools are registered but not users/export (backward compatibility)
       expect(registerAuthTool).toHaveBeenCalledTimes(1);
-      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager);
+      expect(registerAuthTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);
 
       expect(registerTasksTool).toHaveBeenCalledTimes(1);
       expect(registerTasksTool).toHaveBeenCalledWith(mockServer, mockAuthManager, mockClientFactory);

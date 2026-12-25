@@ -7,15 +7,6 @@ import type { AuthManager } from '../auth/AuthManager';
 import { PermissionManager } from '../auth/permissions';
 import { MCPError, ErrorCode } from '../types/errors';
 import { logger } from '../utils/logger';
-import { withRateLimit } from './simplified-rate-limit';
-
-// Direct rate limiting application
-export function applyRateLimiting<T extends unknown[], R>(
-  toolName: string,
-  handler: (...args: T) => Promise<R>
-): (...args: T) => Promise<R> {
-  return withRateLimit(toolName, handler);
-}
 
 // Direct permission checking application
 export function applyPermissions<T extends unknown[], R>(
@@ -52,14 +43,4 @@ export function applyPermissions<T extends unknown[], R>(
 
     return handler(...args);
   };
-}
-
-// Combined middleware application for tools that need both
-export function applyBothMiddleware<T extends unknown[], R>(
-  toolName: string,
-  authManager: AuthManager,
-  handler: (...args: T) => Promise<R>
-): (...args: T) => Promise<R> {
-  const withPermissions = applyPermissions(toolName, authManager, handler);
-  return applyRateLimiting(toolName, withPermissions);
 }

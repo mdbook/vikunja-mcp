@@ -6,12 +6,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { AuthManager } from '../auth/AuthManager';
+import type { AuthSession } from '../types';
 import type { VikunjaClientFactory } from '../client/VikunjaClientFactory';
 import { MCPError, ErrorCode, createStandardResponse } from '../types';
 import { getClientFromContext } from '../client';
 import { wrapToolError, handleStatusCodeError } from '../utils/error-handler';
 import type { Team } from 'node-vikunja';
-import type { TypedVikunjaClient } from '../types/node-vikunja-extended';
 import { validateAndConvertId } from '../utils/validation';
 import { formatAorpAsMarkdown } from '../utils/response-factory';
 
@@ -21,7 +21,84 @@ interface TeamListParams {
   s?: string;
 }
 
-// Use shared validateAndConvertId from utils/validation
+/** A member as Vikunja lists it inside the team object. */
+interface TeamMember {
+  id: number;
+  username: string;
+  admin: boolean;
+}
+
+type TeamDetails = Team & { is_public?: boolean; members?: TeamMember[] | null };
+
+/**
+ * Direct API call for the team routes node-vikunja does not cover.
+ */
+async function teamRequest<T>(
+  session: AuthSession,
+  teamId: number,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  action: { operation: string; failure: string },
+  body?: Record<string, unknown>,
+): Promise<T> {
+  const response = await fetch(`${session.apiUrl}/teams/${teamId}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${session.apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw handleStatusCodeError(
+      { statusCode: response.status, message: errorText },
+      action.operation,
+      teamId,
+      `${action.failure}: ${errorText}`,
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+/**
+ * Find a member by username or numeric user ID. Vikunja has no member list
+ * route; the members come with the team.
+ */
+async function findMember(
+  session: AuthSession,
+  teamId: number,
+  wanted: { username?: string | undefined; userId?: number | undefined },
+  action: { operation: string; failure: string },
+): Promise<TeamMember> {
+  const team = await teamRequest<TeamDetails>(session, teamId, 'GET', '', action);
+  const member = (team.members ?? []).find((candidate) =>
+    wanted.username !== undefined
+      ? candidate.username === wanted.username
+      : candidate.id === wanted.userId,
+  );
+  if (!member) {
+    const who = wanted.username ?? `with ID ${String(wanted.userId)}`;
+    throw new MCPError(ErrorCode.NOT_FOUND, `User ${who} is not a member of team ${teamId}`);
+  }
+  return member;
+}
+
+/** Username or user ID from the arguments; username wins when both are given. */
+function getWantedMember(args: {
+  username?: string | undefined;
+  userId?: string | number | undefined;
+}): { username: string; userId?: never } | { username?: never; userId: number } {
+  if (args.username !== undefined) {
+    return { username: args.username };
+  }
+  if (args.userId === undefined) {
+    throw new MCPError(ErrorCode.VALIDATION_ERROR, 'username or userId is required');
+  }
+  return { userId: validateAndConvertId(args.userId, 'userId') };
+}
 
 export function registerTeamsTool(server: McpServer, authManager: AuthManager, _clientFactory?: VikunjaClientFactory): void {
   server.tool(
@@ -43,7 +120,15 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
 
       // Member operations
       memberSubcommand: z.enum(['list', 'add', 'remove', 'update']).optional(),
-      userId: z.union([z.string(), z.number()]).optional(),
+      username: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Member to add, remove or update. Required for add: Vikunja adds members by username.'),
+      userId: z
+        .union([z.string(), z.number()])
+        .optional()
+        .describe('Numeric user ID of an existing member, instead of username, for remove and update.'),
       admin: z.boolean().optional(),
     },
     async (args) => {
@@ -54,7 +139,7 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
         );
       }
 
-      const client = await getClientFromContext() as TypedVikunjaClient;
+      const client = await getClientFromContext();
       const subcommand = args.subcommand ?? 'list';
 
       try {
@@ -124,26 +209,10 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
             const teamId = validateAndConvertId(args.id, 'id');
             const session = authManager.getSession();
 
-            // Make direct API call to get team
-            const response = await fetch(`${session.apiUrl}/teams/${teamId}`, {
-              method: 'GET',
-              headers: {
-                Authorization: `Bearer ${session.apiToken}`,
-                'Content-Type': 'application/json',
-              },
+            const team = await teamRequest<Team>(session, teamId, 'GET', '', {
+              operation: 'get team',
+              failure: `Failed to get team ${teamId}`,
             });
-
-            if (!response.ok) {
-              const errorText = await response.text();
-              throw handleStatusCodeError(
-                { statusCode: response.status, message: errorText },
-                'get team',
-                teamId,
-                `Failed to get team ${teamId}: ${errorText}`
-              );
-            }
-
-            const team = (await response.json()) as Team;
 
             const standardResponse = createStandardResponse(
               'get-team',
@@ -181,27 +250,16 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
             if (args.name !== undefined) updateData.name = args.name;
             if (args.description !== undefined) updateData.description = args.description;
 
-            // Make direct API call to update team
-            const response = await fetch(`${session.apiUrl}/teams/${teamId}`, {
-              method: 'PUT',
-              headers: {
-                Authorization: `Bearer ${session.apiToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify(updateData),
+            // The update route requires a name and resets is_public when it is left
+            // out, so start from the current team.
+            const action = { operation: 'update team', failure: `Failed to update team ${teamId}` };
+            const current = await teamRequest<TeamDetails>(session, teamId, 'GET', '', action);
+            const team = await teamRequest<Team>(session, teamId, 'POST', '', action, {
+              name: current.name,
+              description: current.description,
+              is_public: current.is_public,
+              ...updateData,
             });
-
-            if (!response.ok) {
-              const errorText = await response.text();
-              throw handleStatusCodeError(
-                { statusCode: response.status, message: errorText },
-                'update team',
-                teamId,
-                `Failed to update team ${teamId}: ${errorText}`
-              );
-            }
-
-            const team = (await response.json()) as Team;
 
             const standardResponse = createStandardResponse(
               'update-team',
@@ -299,32 +357,17 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
 
             switch (memberSubcommand) {
               case 'list': {
-                // Make direct API call to list team members
-                const response = await fetch(`${session.apiUrl}/teams/${teamId}/members`, {
-                  method: 'GET',
-                  headers: {
-                    Authorization: `Bearer ${session.apiToken}`,
-                    'Content-Type': 'application/json',
-                  },
+                const team = await teamRequest<TeamDetails>(session, teamId, 'GET', '', {
+                  operation: 'list team members',
+                  failure: `Failed to list members for team ${teamId}`,
                 });
-
-                if (!response.ok) {
-                  const errorText = await response.text();
-                  throw handleStatusCodeError(
-                    { statusCode: response.status, message: errorText },
-                    'list team members',
-                    teamId,
-                    `Failed to list members for team ${teamId}: ${errorText}`
-                  );
-                }
-
-                const members = await response.json();
+                const members = team.members ?? [];
 
                 const standardResponse = createStandardResponse(
                   'list-team-members',
-                  `Retrieved ${Array.isArray(members) ? members.length : 1} member${(!Array.isArray(members) || members.length !== 1) ? 's' : ''}`,
-                  { members: Array.isArray(members) ? members : [members] },
-                  { teamId, count: Array.isArray(members) ? members.length : 1 },
+                  `Retrieved ${members.length} member${members.length !== 1 ? 's' : ''}`,
+                  { members },
+                  { teamId, count: members.length },
                 );
 
                 return {
@@ -338,44 +381,31 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
               }
 
               case 'add': {
-                if (args.userId === undefined) {
-                  throw new MCPError(ErrorCode.VALIDATION_ERROR, 'User ID is required');
-                }
-
-                const userId = validateAndConvertId(args.userId, 'userId');
-
-                // Make direct API call to add member to team
-                const memberData: { username: string; admin?: boolean } = {
-                  username: String(userId),
-                };
-                if (args.admin !== undefined) memberData.admin = args.admin;
-
-                const response = await fetch(`${session.apiUrl}/teams/${teamId}/members`, {
-                  method: 'PUT',
-                  headers: {
-                    Authorization: `Bearer ${session.apiToken}`,
-                    'Content-Type': 'application/json',
-                  },
-                  body: JSON.stringify(memberData),
-                });
-
-                if (!response.ok) {
-                  const errorText = await response.text();
-                  throw handleStatusCodeError(
-                    { statusCode: response.status, message: errorText },
-                    'add team member',
-                    teamId,
-                    `Failed to add user ${userId} to team ${teamId}: ${errorText}`
+                const { username } = args;
+                if (username === undefined) {
+                  throw new MCPError(
+                    ErrorCode.VALIDATION_ERROR,
+                    'username is required to add a member: Vikunja adds team members by username, not by user ID',
                   );
                 }
 
-                const member = await response.json();
+                const member = await teamRequest<unknown>(
+                  session,
+                  teamId,
+                  'PUT',
+                  '/members',
+                  {
+                    operation: 'add team member',
+                    failure: `Failed to add user ${username} to team ${teamId}`,
+                  },
+                  { username, ...(args.admin !== undefined && { admin: args.admin }) },
+                );
 
                 const standardResponse = createStandardResponse(
                   'add-team-member',
-                  `User ${userId} added to team successfully`,
+                  `User ${username} added to team successfully`,
                   { member },
-                  { teamId, userId, admin: args.admin },
+                  { teamId, username, admin: args.admin },
                 );
 
                 return {
@@ -389,38 +419,27 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
               }
 
               case 'remove': {
-                if (args.userId === undefined) {
-                  throw new MCPError(ErrorCode.VALIDATION_ERROR, 'User ID is required');
-                }
+                const wanted = getWantedMember(args);
+                const action = {
+                  operation: 'remove team member',
+                  failure: `Failed to remove user ${wanted.username ?? wanted.userId} from team ${teamId}`,
+                };
 
-                const userId = validateAndConvertId(args.userId, 'userId');
-
-                // Make direct API call to remove member from team
-                const response = await fetch(`${session.apiUrl}/teams/${teamId}/members/${userId}`, {
-                  method: 'DELETE',
-                  headers: {
-                    Authorization: `Bearer ${session.apiToken}`,
-                    'Content-Type': 'application/json',
-                  },
-                });
-
-                if (!response.ok) {
-                  const errorText = await response.text();
-                  throw handleStatusCodeError(
-                    { statusCode: response.status, message: errorText },
-                    'remove team member',
-                    teamId,
-                    `Failed to remove user ${userId} from team ${teamId}: ${errorText}`
-                  );
-                }
-
-                const result = await response.json();
+                const username =
+                  wanted.username ?? (await findMember(session, teamId, wanted, action)).username;
+                const result = await teamRequest<unknown>(
+                  session,
+                  teamId,
+                  'DELETE',
+                  `/members/${encodeURIComponent(username)}`,
+                  action,
+                );
 
                 const standardResponse = createStandardResponse(
                   'remove-team-member',
-                  `User ${userId} removed from team successfully`,
+                  `User ${username} removed from team successfully`,
                   { message: result },
-                  { teamId, userId },
+                  { teamId, username },
                 );
 
                 return {
@@ -434,55 +453,49 @@ export function registerTeamsTool(server: McpServer, authManager: AuthManager, _
               }
 
               case 'update': {
-                if (args.userId === undefined) {
-                  throw new MCPError(ErrorCode.VALIDATION_ERROR, 'User ID is required');
-                }
-
+                const wanted = getWantedMember(args);
                 if (args.admin === undefined) {
                   throw new MCPError(ErrorCode.VALIDATION_ERROR, 'Admin flag is required for updating member');
                 }
-
-                const userId = validateAndConvertId(args.userId, 'userId');
-
-                // Make direct API call to update member (using PUT with updated admin flag)
-                const memberData = {
-                  username: String(userId),
-                  admin: args.admin,
+                const action = {
+                  operation: 'update team member',
+                  failure: `Failed to update user ${wanted.username ?? wanted.userId} in team ${teamId}`,
                 };
 
-                const response = await fetch(`${session.apiUrl}/teams/${teamId}/members/${userId}`, {
-                  method: 'POST',
-                  headers: {
-                    Authorization: `Bearer ${session.apiToken}`,
-                    'Content-Type': 'application/json',
-                  },
-                  body: JSON.stringify(memberData),
-                });
-
-                if (!response.ok) {
-                  const errorText = await response.text();
-                  throw handleStatusCodeError(
-                    { statusCode: response.status, message: errorText },
-                    'update team member',
+                // The route takes no body and flips the admin flag, so only call it
+                // when the flag has to change.
+                let member = await findMember(session, teamId, wanted, action);
+                const { username } = member;
+                if (member.admin !== args.admin) {
+                  await teamRequest<unknown>(
+                    session,
                     teamId,
-                    `Failed to update user ${userId} in team ${teamId}: ${errorText}`
+                    'POST',
+                    `/members/${encodeURIComponent(username)}/admin`,
+                    action,
                   );
+                  // Read back: a change made at the same time would flip it the wrong way.
+                  member = await findMember(session, teamId, { username }, action);
+                  if (member.admin !== args.admin) {
+                    throw new MCPError(
+                      ErrorCode.API_ERROR,
+                      `${action.failure}: admin is still ${member.admin} after the change`,
+                    );
+                  }
                 }
-
-                const member = await response.json();
 
                 const standardResponse = createStandardResponse(
                   'update-team-member',
-                  `User ${userId} updated in team successfully`,
+                  `User ${username} updated in team successfully`,
                   { member },
-                  { teamId, userId, admin: args.admin },
+                  { teamId, username, admin: args.admin },
                 );
 
                 return {
                   content: [
                     {
                       type: 'text',
-                  text: formatAorpAsMarkdown(standardResponse),
+                      text: formatAorpAsMarkdown(standardResponse),
                     },
                   ],
                 };

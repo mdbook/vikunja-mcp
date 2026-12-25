@@ -10,6 +10,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import dotenv from 'dotenv';
 
 import { AuthManager } from './auth/AuthManager';
+import { getEnvironmentLogin } from './auth/environmentLogin';
 import { registerTools } from './tools';
 import { logger } from './utils/logger';
 import { createSecureLogConfig } from './utils/security';
@@ -59,9 +60,10 @@ export const factoryInitializationPromise = initializeFactory()
     registerTools(server, authManager, undefined);
   });
 
-if (process.env.VIKUNJA_URL && process.env.VIKUNJA_API_TOKEN) {
+const environmentLogin = getEnvironmentLogin();
+if (environmentLogin) {
   // Never log URL/token values (even masked) — CodeQL and ops both treat that as secret leakage.
-  authManager.connect(process.env.VIKUNJA_URL, process.env.VIKUNJA_API_TOKEN);
+  authManager.connect(environmentLogin.apiUrl, environmentLogin.apiToken);
   logger.info('Auto-authenticating from VIKUNJA_URL and VIKUNJA_API_TOKEN');
   const detectedAuthType = authManager.getAuthType();
   logger.info(`Using detected auth type: ${detectedAuthType}`);

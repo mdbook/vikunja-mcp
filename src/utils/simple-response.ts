@@ -143,7 +143,7 @@ export function formatSuccessMessage(
         content += formatDataItems(data as DataItem[]);
       }
     } else if (data && typeof data === 'object') {
-      content += formatObjectData(data as Record<string, unknown>);
+      content += formatObjectData(data);
     }
   }
 
@@ -307,6 +307,7 @@ interface TaskCommentLike {
   id?: number | string;
   comment: string;
   author?: User;
+  created?: string;
   [key: string]: unknown;
 }
 
@@ -337,7 +338,7 @@ function formatCommentItem(comment: TaskCommentLike, index: number): string {
     parts.push(`- **Author:** ${escapeCommentHeading(comment.author.username)} (ID: ${comment.author.id})`);
   }
   if (comment.created) {
-    parts.push(`- **Created:** ${String(comment.created)}`);
+    parts.push(`- **Created:** ${comment.created}`);
   }
   parts.push(`- **Text:**\n${escapeCommentHeading(comment.comment)}`);
   return parts.join('\n') + '\n';

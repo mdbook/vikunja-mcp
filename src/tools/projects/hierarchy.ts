@@ -7,6 +7,7 @@ import type { Project } from 'node-vikunja';
 import { MCPError, ErrorCode } from '../../types';
 import { getClientFromContext } from '../../client';
 import { transformApiError, handleStatusCodeError } from '../../utils/error-handler';
+import { buildProjectUpdatePayload } from './crud';
 import { validateId, validateMoveConstraints } from './validation';
 import { createProjectResponse, createProjectTreeResponse, createBreadcrumbResponse } from './response-formatter';
 import { formatAorpAsMarkdown } from '../../utils/response-factory';
@@ -317,12 +318,12 @@ export async function moveProject(
       }
     }
 
-    // Perform the move
-    const updateData: { parent_project_id?: number } = {};
-    if (parentProjectId !== undefined) {
-      updateData.parent_project_id = parentProjectId;
-    }
-    const updatedProject = await client.projects.updateProject(id, updateData as Project);
+    // The update route replaces the whole project and requires a title, so send the
+    // current project with only the parent changed. 0 is Vikunja's "no parent".
+    const updatedProject = await client.projects.updateProject(
+      id,
+      buildProjectUpdatePayload(currentProject, { parentProjectId: parentProjectId ?? 0 }),
+    );
 
     const parentInfo = parentProjectId
       ? ` to parent project ${parentProjectId}`
