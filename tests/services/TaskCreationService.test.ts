@@ -113,7 +113,7 @@ describe('TaskCreationService', () => {
         title: 'Test Task',
         done: false,
         priority: 3,
-        percent_done: 50,
+        percent_done: 0.5,
         description: 'Test description',
         due_date: '2024-12-31',
         start_date: '2024-01-01',

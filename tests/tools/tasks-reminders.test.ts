@@ -71,8 +71,8 @@ describe('Tasks Tool - Reminders', () => {
   const mockTaskWithReminders: Task = {
     ...mockTask,
     reminders: [
-      { id: 1, reminder_date: '2024-12-25T10:00:00Z' },
-      { id: 2, reminder_date: '2024-12-31T23:59:00Z' },
+      { reminder: '2024-12-25T10:00:00Z' },
+      { reminder: '2024-12-31T23:59:00Z', relative_period: -3600, relative_to: 'due_date' },
     ],
   };
 
@@ -146,17 +146,10 @@ describe('Tasks Tool - Reminders', () => {
   describe('add-reminder', () => {
     it('should add a reminder to a task', async () => {
       mockClient.tasks.getTask.mockResolvedValueOnce(mockTask);
-      mockClient.tasks.updateTask.mockResolvedValueOnce({
-        ...mockTask,
-        reminders: [
-          { id: 1, reminder: '2024-12-25T10:00:00Z', reminder_date: '2024-12-25T10:00:00Z' },
-        ],
-      });
+      mockClient.tasks.updateTask.mockResolvedValueOnce(mockTask);
       mockClient.tasks.getTask.mockResolvedValueOnce({
         ...mockTask,
-        reminders: [
-          { id: 1, reminder: '2024-12-25T10:00:00Z', reminder_date: '2024-12-25T10:00:00Z' },
-        ],
+        reminders: [{ reminder: '2024-12-25T10:00:00Z' }],
       });
 
       const result = await callTool('add-reminder', {
@@ -165,12 +158,10 @@ describe('Tasks Tool - Reminders', () => {
       });
 
       expect(mockClient.tasks.getTask).toHaveBeenCalledWith(1);
-      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(
-        1,
-        expect.objectContaining({
-          reminders: [{ id: 0, reminder_date: '2024-12-25T10:00:00Z' }],
-        }),
-      );
+      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(1, {
+        ...mockTask,
+        reminders: [{ reminder: '2024-12-25T10:00:00Z' }],
+      });
 
       const markdown = result.content[0].text;
       const parsed = parseMarkdown(markdown);
@@ -179,35 +170,51 @@ describe('Tasks Tool - Reminders', () => {
       expect(markdown).toContain('Reminder added successfully');
     });
 
-    it('should add multiple reminders to a task', async () => {
-      const taskWithOneReminder = {
-        ...mockTask,
-        reminders: [{ id: 1, reminder_date: '2024-12-25T10:00:00Z' }],
-      };
-
-      mockClient.tasks.getTask.mockResolvedValueOnce(taskWithOneReminder);
-      mockClient.tasks.updateTask.mockResolvedValueOnce(mockTaskWithReminders);
+    it('should keep existing reminders, with their relative fields', async () => {
+      const reminders = [...mockTaskWithReminders.reminders!, { reminder: '2025-01-02T08:00:00Z' }];
       mockClient.tasks.getTask.mockResolvedValueOnce(mockTaskWithReminders);
+      mockClient.tasks.updateTask.mockResolvedValueOnce(mockTask);
+      mockClient.tasks.getTask.mockResolvedValueOnce({ ...mockTask, reminders });
 
       const result = await callTool('add-reminder', {
         id: 1,
-        reminderDate: '2024-12-31T23:59:00Z',
+        reminderDate: '2025-01-02T08:00:00Z',
       });
 
-      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(
-        1,
-        expect.objectContaining({
-          reminders: [
-            { id: 1, reminder_date: '2024-12-25T10:00:00Z' },
-            { id: 0, reminder_date: '2024-12-31T23:59:00Z' },
-          ],
-        }),
-      );
+      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(1, {
+        ...mockTask,
+        reminders: [
+          { reminder: '2024-12-25T10:00:00Z' },
+          { reminder: '2024-12-31T23:59:00Z', relative_period: -3600, relative_to: 'due_date' },
+          { reminder: '2025-01-02T08:00:00Z' },
+        ],
+      });
 
       const markdown = result.content[0].text;
       const parsed = parseMarkdown(markdown);
       expect(markdown).toContain("## ✅ Success");
       expect(markdown).toContain('add-reminder');
+    });
+
+    it('should fail when the task read back does not have the reminder', async () => {
+      mockClient.tasks.getTask.mockResolvedValue(mockTask);
+      mockClient.tasks.updateTask.mockResolvedValueOnce(mockTask);
+
+      await expect(
+        callTool('add-reminder', { id: 1, reminderDate: '2024-12-25T10:00:00Z' }),
+      ).rejects.toThrow('did not store the reminders of task 1');
+    });
+
+    it('should not write a reminder the task already has', async () => {
+      mockClient.tasks.getTask.mockResolvedValue(mockTaskWithReminders);
+
+      const result = await callTool('add-reminder', {
+        id: 1,
+        reminderDate: '2024-12-25T10:00:00.000Z',
+      });
+
+      expect(mockClient.tasks.updateTask).not.toHaveBeenCalled();
+      expect(result.content[0].text).toContain('already has a reminder');
     });
 
     it('should require task id', async () => {
@@ -237,28 +244,53 @@ describe('Tasks Tool - Reminders', () => {
   });
 
   describe('remove-reminder', () => {
-    it('should remove a reminder from a task', async () => {
-      mockClient.tasks.getTask.mockResolvedValueOnce(mockTaskWithReminders);
-      mockClient.tasks.updateTask.mockResolvedValueOnce({
+    it('should remove a reminder by its date', async () => {
+      const remaining = {
         ...mockTask,
-        reminders: [{ id: 2, reminder_date: '2024-12-31T23:59:00Z' }],
+        reminders: [
+          { reminder: '2024-12-31T23:59:00Z', relative_period: -3600, relative_to: 'due_date' },
+        ],
+      };
+      mockClient.tasks.getTask.mockResolvedValueOnce(mockTaskWithReminders);
+      mockClient.tasks.updateTask.mockResolvedValueOnce(remaining);
+      mockClient.tasks.getTask.mockResolvedValueOnce(remaining);
+
+      const result = await callTool('remove-reminder', {
+        id: 1,
+        reminderDate: '2024-12-25T10:00:00Z',
       });
+
+      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(1, remaining);
+      expect(result.content[0].text).toContain('removed successfully');
+    });
+
+    it('should name the dates that can be removed when none matches', async () => {
+      mockClient.tasks.getTask.mockResolvedValueOnce(mockTaskWithReminders);
+
+      await expect(
+        callTool('remove-reminder', { id: 1, reminderDate: '2030-01-01T00:00:00Z' }),
+      ).rejects.toThrow(/not found in task.*2024-12-25T10:00:00Z/);
+      expect(mockClient.tasks.updateTask).not.toHaveBeenCalled();
+    });
+
+    it('should still remove by id when the server reports one', async () => {
+      const kept = { id: 2, reminder: '2024-12-31T23:59:00Z' };
       mockClient.tasks.getTask.mockResolvedValueOnce({
         ...mockTask,
-        reminders: [{ id: 2, reminder_date: '2024-12-31T23:59:00Z' }],
+        reminders: [{ id: 1, reminder: '2024-12-25T10:00:00Z' }, kept],
       });
+      mockClient.tasks.updateTask.mockResolvedValueOnce(mockTask);
+      mockClient.tasks.getTask.mockResolvedValueOnce({ ...mockTask, reminders: [kept] });
 
       const result = await callTool('remove-reminder', {
         id: 1,
         reminderId: 1,
       });
 
-      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(
-        1,
-        expect.objectContaining({
-          reminders: [{ id: 2, reminder_date: '2024-12-31T23:59:00Z' }],
-        }),
-      );
+      expect(mockClient.tasks.updateTask).toHaveBeenCalledWith(1, {
+        ...mockTask,
+        reminders: [kept],
+      });
 
       const markdown = result.content[0].text;
       const parsed = parseMarkdown(markdown);
@@ -270,7 +302,7 @@ describe('Tasks Tool - Reminders', () => {
     it('should handle removing all reminders', async () => {
       const taskWithOneReminder = {
         ...mockTask,
-        reminders: [{ id: 1, reminder_date: '2024-12-25T10:00:00Z' }],
+        reminders: [{ id: 1, reminder: '2024-12-25T10:00:00Z' }],
       };
 
       mockClient.tasks.getTask.mockResolvedValueOnce(taskWithOneReminder);
@@ -349,6 +381,8 @@ describe('Tasks Tool - Reminders', () => {
       expect(markdown).toContain("## ✅ Success");
       expect(markdown).toContain('list-reminders');
       expect(markdown).toContain('Found 2 reminder(s)');
+      expect(markdown).toContain('- 2024-12-25T10:00:00Z');
+      expect(markdown).toContain('- 2024-12-31T23:59:00Z (-3600s from due_date)');
     });
 
     it('should handle task with no reminders', async () => {
@@ -421,7 +455,7 @@ describe('Tasks Tool - Reminders', () => {
       await expect(
         callTool('remove-reminder', {
           id: 1,
-          reminderId: 1,
+          reminderDate: '2024-12-25T10:00:00Z',
         }),
       ).rejects.toThrow('Failed to remove reminder: Update failed');
     });

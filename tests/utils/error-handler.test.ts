@@ -244,6 +244,24 @@ describe('Error Handler Utilities', () => {
     });
   });
 
+  describe('handleFetchError wording', () => {
+    it.each(['fetch failed', 'connect ECONNREFUSED 127.0.0.1:3456', 'getaddrinfo ENOTFOUND vikunja.example'])(
+      'says Vikunja is unreachable for "%s"',
+      (message) => {
+        const result = handleFetchError(new Error(message), 'list tasks');
+        expect(result.code).toBe(ErrorCode.NETWORK_ERROR);
+        expect(result.message).toContain('Vikunja is unreachable');
+        expect(result.message).not.toMatch(/authentication/i);
+      },
+    );
+
+    it.each(['HTTP 401', 'HTTP 403'])('keeps the login wording for %s', (message) => {
+      const result = handleFetchError(new Error(message), 'list tasks');
+      expect(result.code).toBe(ErrorCode.AUTH_REQUIRED);
+      expect(result.message).toMatch(/check authentication/i);
+    });
+  });
+
   describe('Backward Compatibility', () => {
     it('should produce exact same errors as original projects.ts patterns', () => {
       // Test the exact pattern used in projects.ts for 404 errors

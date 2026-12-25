@@ -210,7 +210,7 @@ vikunja_tasks.list-reminders({ id: 123 })
 // Remove a specific reminder from a task
 vikunja_tasks.remove-reminder({
   id: 123,
-  reminderId: 1
+  reminderDate: "2024-12-25T10:00:00Z"  // As shown by list-reminders
 })
 
 // Bulk create multiple tasks at once (max 100)
@@ -771,9 +771,9 @@ The Vikunja filter syntax supports SQL-like queries with the following:
 **Fields:**
 - `done` - Task completion status (boolean)
 - `priority` - Task priority (1-5)
-- `percentDone` - Completion percentage (0-100)
-- `dueDate` - Task due date
-- `assignees` - Task assignees
+- `percentDone` or `percent_done` - Completion percentage (0-100)
+- `dueDate` or `due_date` - Task due date
+- `assignees` - Task assignees, by username (user IDs are refused)
 - `labels` - Associated labels
 - `created` - Task creation time
 - `updated` - Task update time
@@ -782,6 +782,7 @@ The Vikunja filter syntax supports SQL-like queries with the following:
 - Comparison: `=`, `!=`, `>`, `>=`, `<`, `<=`
 - Pattern matching: `like` (uses `%` wildcard)
 - List matching: `in`, `not in`
+- Joining: `&&` and `||`. Group with brackets when you use both: `(a && b) || c`
 
 **Date Math:**
 - `now` - Current time
@@ -887,13 +888,14 @@ This standardized format ensures:
     - Required: projectId, tasks array (max 100)
     - Per task: title required; optional description, dueDate, priority, percentDone, labels, assignees, repeat
     - Default write concurrency is 1 (SQLite-safe); override with `VIKUNJA_BULK_WRITE_CONCURRENCY`
-    - Retries transient lock / 5xx errors per item
+    - Retries an item only when the database was locked, so a retry cannot create it twice
+    - A partly failed job lists the ids that were created
   - `bulk-update` - Update multiple tasks at once
     - Required: taskIds array, field name, value
     - Supported fields: done, priority, due_date, percent_done, project_id, assignees, labels
     - Validates field types and values
     - Uses per-task fetch+merge+update (does not call Vikunja's native bulk API, which can wipe omitted fields; see #46)
-    - Same SQLite-safe concurrency / retry behavior as bulk-create
+    - Same SQLite-safe concurrency as bulk-create; retries lock / 5xx errors, re-reading the task before sending `done` again
     - ⚠️ Performance: O(n) get+update calls (n = number of tasks)
   - `bulk-delete` - Delete multiple tasks at once
     - Required: taskIds array

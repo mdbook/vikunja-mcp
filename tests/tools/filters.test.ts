@@ -750,6 +750,23 @@ describe('vikunja_filters tool', () => {
       // Filter expression verification happens through the operation itself
     });
 
+    it('should accept both spellings of the date and percent fields', async () => {
+      const result = await toolHandler({
+        action: 'build',
+        parameters: {
+          conditions: [
+            { field: 'due_date', operator: '<', value: 'now' },
+            { field: 'percentDone', operator: '>=', value: 50 },
+            { field: 'percent_done', operator: '<', value: 90 },
+          ],
+        },
+      });
+
+      expect(result.content[0].text).toContain(
+        'dueDate < now && percentDone >= 50 && percentDone < 90',
+      );
+    });
+
     it('should build OR conditions', async () => {
       const result = await toolHandler({
         action: 'build',

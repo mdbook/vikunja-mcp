@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AuthManager } from '../auth/AuthManager';
 import type { VikunjaClientFactory } from '../client/VikunjaClientFactory';
 import { storageManager } from '../storage';
-import { FilterBuilder, validateFilterExpression, parseFilterString } from '../utils/filters';
+import { FilterBuilder, normalizeFilterField, validateFilterExpression, parseFilterString } from '../utils/filters';
 import type { FilterField, FilterOperator, SavedFilter } from '../types/filters';
 import { logger } from '../utils/logger';
 import { createStandardResponse } from '../types';
@@ -78,7 +78,9 @@ const BuildFilterSchema = z.object({
           'done',
           'priority',
           'percentDone',
+          'percent_done',
           'dueDate',
+          'due_date',
           'assignees',
           'labels',
           'created',
@@ -233,7 +235,7 @@ export function registerFiltersTool(server: McpServer, authManager: AuthManager,
                   if (!value || !field || !comparator) continue;
 
                   // Validate field and operator are valid enums
-                  const validField = field as FilterField;
+                  const validField = normalizeFilterField(field) as FilterField;
                   const validComparator = comparator as FilterOperator;
 
                   let typedValue: string | number | boolean = value;
@@ -407,7 +409,7 @@ export function registerFiltersTool(server: McpServer, authManager: AuthManager,
                 builder.or();
               }
               builder.where(
-                condition.field,
+                normalizeFilterField(condition.field) as FilterField,
                 condition.operator,
                 condition.value,
               );

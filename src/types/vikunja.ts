@@ -137,8 +137,10 @@ export interface Task {
 }
 
 export interface TaskReminder {
-  id: number;
-  reminder_date: string; // ISO 8601 date string
+  id?: number; // Not returned by current Vikunja versions
+  reminder: string; // ISO 8601 date string
+  relative_period?: number; // Seconds, negative means before relative_to
+  relative_to?: string; // 'due_date', 'start_date', 'end_date' or ''
 }
 
 export interface TaskComment {

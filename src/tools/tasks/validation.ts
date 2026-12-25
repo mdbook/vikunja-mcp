@@ -5,6 +5,7 @@
 import type { Task } from 'node-vikunja';
 import { MCPError, ErrorCode } from '../../types';
 import { validateId as validateSharedId } from '../../utils/validation';
+import { toVikunjaPercent } from '../../utils/percent';
 
 /**
  * Validates that a date string is in valid ISO 8601 format
@@ -122,7 +123,7 @@ export function applyFieldUpdate(task: Task, field: string | undefined, value: u
       task.priority = value as number;
       break;
     case 'percent_done':
-      task.percent_done = value as number;
+      task.percent_done = toVikunjaPercent(value as number);
       break;
     case 'due_date':
       task.due_date = value as string;

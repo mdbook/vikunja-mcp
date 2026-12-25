@@ -2,6 +2,7 @@ import { logger } from '../utils/logger';
 import type { TaskCreationData } from '../types';
 import { MCPError, ErrorCode } from '../types';
 import { isAuthenticationError } from '../utils/auth-error-handler';
+import { toVikunjaPercent } from '../utils/percent';
 import { addLabelsToTaskAdditive } from '../tools/tasks/labels';
 import { addAssigneesToTaskAdditive } from '../tools/tasks/assignees';
 import type { Task, Label, User } from 'node-vikunja';
@@ -164,7 +165,7 @@ export class TaskCreationService {
       title: task.title,
       done: task.done || false,
       priority: task.priority || 0,
-      percent_done: task.percentDone || 0,
+      percent_done: toVikunjaPercent(task.percentDone || 0),
     };
 
     // Only add description if it's not undefined

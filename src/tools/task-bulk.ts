@@ -13,6 +13,7 @@ import { getClientFromContext, setGlobalClientFactory } from '../client';
 import { logger } from '../utils/logger';
 import { createAuthRequiredError } from '../utils/error-handler';
 import { bulkCreateTasks, bulkUpdateTasks, bulkDeleteTasks } from './tasks/bulk-operations';
+import type { BulkCreateTaskData } from './tasks/bulk-operations';
 
 /**
  * Register task bulk operations tool
@@ -39,6 +40,7 @@ export function registerTaskBulkTool(
             description: z.string().optional(),
             dueDate: z.string().optional(),
             priority: z.number().min(0).max(5).optional(),
+            percentDone: z.number().min(0).max(100).optional(),
             labels: z.array(z.number()).optional(),
             assignees: z.array(z.number()).optional(),
             repeatAfter: z.number().min(0).optional(),
@@ -72,14 +74,15 @@ export function registerTaskBulkTool(
             }
             // Filter out undefined values from tasks to satisfy exactOptionalPropertyTypes
             const filteredTasks = (args.tasks || []).map(task => {
-              const filteredTask: { title: string; description?: string; due_date?: string; priority?: number; labels?: number[]; assignees?: number[]; repeat_after?: number; repeat_mode?: 'day' | 'week' | 'month' | 'year' } = { title: task.title };
+              const filteredTask: BulkCreateTaskData = { title: task.title };
               if (task.description !== undefined) filteredTask.description = task.description;
-              if (task.dueDate !== undefined) filteredTask.due_date = task.dueDate;
+              if (task.dueDate !== undefined) filteredTask.dueDate = task.dueDate;
               if (task.priority !== undefined) filteredTask.priority = task.priority;
+              if (task.percentDone !== undefined) filteredTask.percentDone = task.percentDone;
               if (task.labels !== undefined) filteredTask.labels = task.labels;
               if (task.assignees !== undefined) filteredTask.assignees = task.assignees;
-              if (task.repeatAfter !== undefined) filteredTask.repeat_after = task.repeatAfter;
-              if (task.repeatMode !== undefined) filteredTask.repeat_mode = task.repeatMode;
+              if (task.repeatAfter !== undefined) filteredTask.repeatAfter = task.repeatAfter;
+              if (task.repeatMode !== undefined) filteredTask.repeatMode = task.repeatMode;
               return filteredTask;
             });
 

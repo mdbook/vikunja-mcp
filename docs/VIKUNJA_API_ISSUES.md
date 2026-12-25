@@ -172,7 +172,7 @@ curl -X GET 'https://your-vikunja-instance.com/api/v1/projects' \
 
 **Impact:** Developers must handle different field names for input vs output, leading to confusion and potential bugs.
 
-**Workaround:** The MCP server now uses `reminder` when sending data to the API and expects `reminder_date` in responses.
+**Workaround:** The MCP server uses `reminder` in both directions and treats `reminder_date` as a mistake in node-vikunja's types. It finds a reminder by its date, not by an id.
 
 ## 8. Webhook Events Endpoint Missing or Requires Special Permissions
 

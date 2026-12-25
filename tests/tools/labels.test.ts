@@ -393,6 +393,43 @@ describe('Labels Tool', () => {
       ).rejects.toThrow('At least one field to update is required');
     });
 
+    const currentLabel = {
+      id: 1,
+      title: 'Current title',
+      description: 'Current description',
+      hex_color: '112233',
+      created_by: { id: 7, username: 'alice' },
+    };
+
+    beforeEach(() => {
+      mockClient.labels.getLabel.mockResolvedValue(currentLabel);
+    });
+
+    it('should keep title and description when only the colour changes', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ...currentLabel, hex_color: '00ff00' }),
+      });
+
+      await mockHandler({ subcommand: 'update', id: 1, hexColor: '#00ff00' });
+
+      expect(mockClient.labels.getLabel).toHaveBeenCalledWith(1);
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({
+        title: 'Current title',
+        description: 'Current description',
+        hex_color: '#00ff00',
+      });
+    });
+
+    it('should not write when the label cannot be read first', async () => {
+      mockClient.labels.getLabel.mockRejectedValue(new Error('read failed'));
+
+      await expect(
+        mockHandler({ subcommand: 'update', id: 1, title: 'New' }),
+      ).rejects.toThrow('read failed');
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     it('should update a label with partial fields via POST /labels/:id', async () => {
       const mockLabel = {
         id: 1,
@@ -419,7 +456,11 @@ describe('Labels Tool', () => {
             Authorization: 'Bearer test-token',
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ title: 'Updated Label' }),
+          body: JSON.stringify({
+            title: 'Updated Label',
+            description: 'Current description',
+            hex_color: '112233',
+          }),
         }),
       );
       expect(mockClient.labels.updateLabel).not.toHaveBeenCalled();
@@ -489,7 +530,11 @@ describe('Labels Tool', () => {
         'https://api.vikunja.test/labels/1',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ description: '' }),
+          body: JSON.stringify({
+            title: 'Current title',
+            description: '',
+            hex_color: '112233',
+          }),
         }),
       );
       const markdown = result.content[0].text;

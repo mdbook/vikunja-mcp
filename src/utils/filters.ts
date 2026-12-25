@@ -16,6 +16,7 @@ import type {
   ParseResult,
   ParseError,
 } from '../types/filters';
+import { toVikunjaPercent } from './percent';
 
 /**
  * Security constants
@@ -212,19 +213,20 @@ function skipWhitespace(state: ParseState): void {
  * Parse quoted string value
  */
 function parseQuotedString(state: ParseState): string | null {
-  if (state.position >= state.length || state.input[state.position] !== '"') {
+  const quote = state.input[state.position];
+  if (state.position >= state.length || (quote !== '"' && quote !== "'")) {
     return null;
   }
 
   state.position++; // Skip opening quote
 
   let value = '';
-  while (state.position < state.length && state.input[state.position] !== '"') {
+  while (state.position < state.length && state.input[state.position] !== quote) {
     const char = state.input[state.position];
 
     // Handle escaped quotes
-    if (char === '\\' && state.position + 1 < state.length && state.input[state.position + 1] === '"') {
-      value += '"';
+    if (char === '\\' && state.position + 1 < state.length && state.input[state.position + 1] === quote) {
+      value += quote;
       state.position += 2;
     } else if (char !== undefined) {
       value += char;
@@ -299,12 +301,25 @@ function parseOperator(state: ParseState): FilterOperator | null {
   return null;
 }
 
+/** Vikunja's own spelling of the fields this server names differently. */
+const VIKUNJA_FIELD_NAMES: Partial<Record<FilterField, string>> = {
+  dueDate: 'due_date',
+  percentDone: 'percent_done',
+};
+
+/** Accept Vikunja's spelling (`due_date`) as well as ours (`dueDate`). */
+export function normalizeFilterField(field: string): string {
+  const match = Object.entries(VIKUNJA_FIELD_NAMES).find(([, name]) => name === field);
+  return match ? match[0] : field;
+}
+
 /**
  * Parse field name
  */
 function parseField(state: ParseState): FilterField | null {
-  const fields: FilterField[] = ['done', 'priority', 'percentDone', 'dueDate', 'assignees',
-                                 'labels', 'created', 'updated', 'title', 'description'];
+  const fields = ['done', 'priority', 'percentDone', 'dueDate', 'assignees',
+                  'labels', 'created', 'updated', 'title', 'description',
+                  ...Object.values(VIKUNJA_FIELD_NAMES)];
 
   for (const field of fields) {
     const substr = state.input.substring(state.position, state.position + field.length);
@@ -312,7 +327,7 @@ function parseField(state: ParseState): FilterField | null {
         (state.position + field.length >= state.length ||
          /[\s=!<>]/.test(state.input[state.position + field.length] || ''))) {
       state.position += field.length;
-      return field;
+      return normalizeFilterField(field) as FilterField;
     }
   }
 
@@ -432,6 +447,12 @@ function parseCondition(state: ParseState): FilterCondition | null {
     rawValue = value;
   }
 
+  // Vikunja compares usernames, so an id would silently match nobody
+  const userId = field === 'assignees' && rawValue.split(',').find(name => /^\s*\d+\s*$/.test(name));
+  if (userId) {
+    throw new Error(`Assignee filters take usernames, not user ids (got ${userId.trim()})`);
+  }
+
   try {
     const convertedValue = convertValue(rawValue, field, operator);
     return { field, operator, value: convertedValue };
@@ -439,6 +460,9 @@ function parseCondition(state: ParseState): FilterCondition | null {
     throw new Error(error instanceof Error ? error.message : 'Invalid value');
   }
 }
+
+const MIXED_OPERATORS_ERROR =
+  'Cannot mix && and || without brackets. Group them, for example: (a && b) || c';
 
 /**
  * Parse a group (conditions optionally in parentheses)
@@ -479,6 +503,9 @@ function parseGroup(state: ParseState): FilterGroup {
       break;
     }
 
+    if (conditions.length > 1 && logicalOp !== operator) {
+      throw new Error(MIXED_OPERATORS_ERROR);
+    }
     operator = logicalOp;
     skipWhitespace(state);
 
@@ -520,12 +547,18 @@ function parseExpression(state: ParseState): FilterExpression {
       break;
     }
 
-    if (!groupOperator) {
-      groupOperator = logicalOp;
+    if (groupOperator && logicalOp !== groupOperator) {
+      throw new Error(MIXED_OPERATORS_ERROR);
     }
+    groupOperator = logicalOp;
 
     skipWhitespace(state);
+    const hasParens = state.input[state.position] === '(';
     const nextGroup = parseGroup(state);
+    // `(a || b) && c || d`: the tail is not a group of its own
+    if (!hasParens && nextGroup.conditions.length > 1 && nextGroup.operator !== groupOperator) {
+      throw new Error(MIXED_OPERATORS_ERROR);
+    }
     groups.push(nextGroup);
 
     skipWhitespace(state);
@@ -898,6 +931,42 @@ export function expressionToString(expression: FilterExpression): string {
   const groups = expression.groups.map(groupToString);
   const operator = expression.operator || '&&';
   return groups.join(` ${operator} `);
+}
+
+/** Quote a value for Vikunja unless every character in it is safe to leave bare. */
+function quoteUnless(safe: RegExp, value: string): string {
+  return safe.test(value) ? value : `"${value.replace(/"/g, '\\"')}"`;
+}
+
+function conditionToVikunja({ field, operator, value }: FilterCondition): string {
+  const toServerValue = (v: string | number | boolean): string =>
+    String(field === 'percentDone' ? toVikunjaPercent(Number(v)) : v);
+  const valueStr = Array.isArray(value)
+    ? quoteUnless(/^[^&|()"']*$/, value.map(toServerValue).join(', '))
+    : quoteUnless(/^[\w.:+/%-]+$/, toServerValue(value));
+  return `${VIKUNJA_FIELD_NAMES[field] ?? field} ${operator.toLowerCase()} ${valueStr}`;
+}
+
+/** True when a field has another name (or unit) in Vikunja, so the filter must be rewritten. */
+export function needsVikunjaNames(expression: FilterExpression): boolean {
+  return expression.groups.some((group) =>
+    group.conditions.some((condition) => condition.field in VIKUNJA_FIELD_NAMES),
+  );
+}
+
+/**
+ * Serialise an expression for Vikunja's `filter` query parameter: its field names, and
+ * percent_done as 0-1. expressionToString keeps the spelling this server's callers use.
+ */
+export function toVikunjaFilter(expression: FilterExpression): string {
+  return expression.groups
+    .map((group) => {
+      const conditions = group.conditions.map(conditionToVikunja).join(` ${group.operator} `);
+      return expression.groups.length > 1 && group.conditions.length > 1
+        ? `(${conditions})`
+        : conditions;
+    })
+    .join(` ${expression.operator || '&&'} `);
 }
 
 /**

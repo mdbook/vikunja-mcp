@@ -1,6 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import type { Task, GetTasksParams } from 'node-vikunja';
-import { fetchTaskPages, MAX_AUTO_PAGES } from '../../../src/utils/filtering/paginateTasks';
+import { AUTO_PAGE_REQUEST_SIZE, fetchTaskPages, MAX_AUTO_PAGES } from '../../../src/utils/filtering/paginateTasks';
 
 jest.mock('../../../src/utils/logger');
 
@@ -222,6 +222,17 @@ describe('fetchTaskPages', () => {
 
       expect(fetchPage).toHaveBeenCalledTimes(MAX_AUTO_PAGES);
       expect(result.pagesFetched).toBe(MAX_AUTO_PAGES);
+      expect(result.possiblyTruncated).toBe(true);
+    });
+
+    it('ignores a small per_page and starts at page 1', async () => {
+      const fetchPage = makeOffsetRespectingFetch(12);
+
+      const result = await fetchTaskPages(fetchPage, { page: 3, per_page: 5 }, true);
+
+      expect(fetchPage.mock.calls[0][0]).toEqual({ page: 1, per_page: AUTO_PAGE_REQUEST_SIZE });
+      expect(result.tasks).toHaveLength(12);
+      expect(result.possiblyTruncated).toBeUndefined();
     });
   });
 });

@@ -155,6 +155,15 @@ export function registerLabelsTool(server: McpServer, authManager: AuthManager, 
             if (args.description !== undefined) updates.description = args.description;
             if (args.hexColor) updates.hex_color = args.hexColor;
 
+            // Vikunja replaces the whole label, so send the fields that are not changing too.
+            const current = await client.labels.getLabel(args.id);
+            const merged = {
+              title: current.title,
+              description: current.description,
+              hex_color: current.hex_color,
+              ...updates,
+            };
+
             // node-vikunja@0.4.0 updateLabel issues PUT /labels/:id, but Vikunja
             // registers POST /labels/:id for update (no PUT route on the item) → HTTP 405.
             // Raw POST shim mirrors the fork's other wrong-verb workarounds (see
@@ -166,7 +175,7 @@ export function registerLabelsTool(server: McpServer, authManager: AuthManager, 
                 Authorization: `Bearer ${session.apiToken}`,
                 'Content-Type': 'application/json',
               },
-              body: JSON.stringify(updates),
+              body: JSON.stringify(merged),
             });
 
             if (!res.ok) {

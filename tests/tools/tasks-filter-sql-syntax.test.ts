@@ -321,7 +321,7 @@ describe('Tasks Tool - SQL-like Filter Syntax', () => {
       { filter: 'priority >= 4 && done = false', description: 'AND operator' },
       { filter: 'priority >= 5 || done = true', description: 'OR operator' },
       {
-        filter: '(priority >= 4 && done = false) || assignees in 1',
+        filter: '(priority >= 4 && done = false) || assignees in alice',
         description: 'combined operators with parentheses',
       },
     ];

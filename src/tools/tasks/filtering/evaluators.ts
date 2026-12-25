@@ -4,6 +4,7 @@
 
 import type { Task } from 'node-vikunja';
 import type { FilterCondition, FilterGroup, FilterExpression } from '../../../types/filters';
+import { fromVikunjaPercent } from '../../../utils/percent';
 
 /**
  * Evaluates a filter condition against a task
@@ -19,7 +20,7 @@ export function evaluateCondition(task: Task, condition: FilterCondition): boole
       return evaluateComparison(task.priority || 0, operator, Number(value));
 
     case 'percentDone':
-      return evaluateComparison(task.percent_done || 0, operator, Number(value));
+      return evaluateComparison(fromVikunjaPercent(task.percent_done || 0), operator, Number(value));
 
     case 'dueDate':
       if (!task.due_date) {
@@ -43,10 +44,11 @@ export function evaluateCondition(task: Task, condition: FilterCondition): boole
       return evaluateStringComparison(task.description || '', operator, String(value));
 
     case 'assignees':
+      // Vikunja matches assignees by username, and `= name` means the same as `in name`
       return evaluateArrayComparison(
-        task.assignees?.map((a) => a.id) || [],
-        operator,
-        Array.isArray(value) ? value.map((v) => Number(v)) : [Number(value)],
+        task.assignees?.map((a) => a.username) || [],
+        operator === '=' ? 'in' : operator === '!=' ? 'not in' : operator,
+        Array.isArray(value) ? value.map((v) => String(v)) : [String(value)],
       );
 
     case 'labels':
@@ -182,7 +184,11 @@ export function evaluateStringComparison(actual: string, operator: string, expec
 /**
  * Evaluates array comparisons (for assignees and labels)
  */
-export function evaluateArrayComparison(actual: number[], operator: string, expected: number[]): boolean {
+export function evaluateArrayComparison<T extends string | number>(
+  actual: T[],
+  operator: string,
+  expected: T[],
+): boolean {
   switch (operator) {
     case 'in':
       // Check if any expected value is in the actual array

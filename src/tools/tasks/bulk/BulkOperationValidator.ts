@@ -80,7 +80,7 @@ export const bulkOperationValidator = {
     }
 
     // Handle numeric fields that come as strings
-    if (args.field && ['priority', 'project_id', 'repeat_after'].includes(args.field) && typeof args.value === 'string') {
+    if (args.field && ['priority', 'project_id', 'repeat_after', 'percent_done'].includes(args.field) && typeof args.value === 'string') {
       const numValue = Number(args.value);
       if (!isNaN(numValue)) {
         args.value = numValue;
@@ -118,8 +118,8 @@ export const bulkOperationValidator = {
       }
     }
 
-    if (args.field === 'percent_done' && typeof args.value === 'number') {
-      if (args.value < 0 || args.value > 100) {
+    if (args.field === 'percent_done') {
+      if (typeof args.value !== 'number' || args.value < 0 || args.value > 100) {
         throw new MCPError(
           ErrorCode.VALIDATION_ERROR,
           'percent_done must be a number between 0 and 100',
@@ -163,6 +163,14 @@ export const bulkOperationValidator = {
         throw new MCPError(
           ErrorCode.VALIDATION_ERROR,
           `Invalid repeat_mode: ${args.value}. Valid modes: ${validModes.join(', ')}`,
+        );
+      }
+      // Vikunja has no day/week/year mode, only an interval in seconds. Month needs no interval.
+      if (args.value !== 'month') {
+        throw new MCPError(
+          ErrorCode.VALIDATION_ERROR,
+          `repeat_mode "${args.value}" needs an interval: bulk-update repeat_after in seconds, ` +
+            'or update each task with repeatAfter and repeatMode together',
         );
       }
     }
